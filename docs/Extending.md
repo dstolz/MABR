@@ -52,6 +52,36 @@ stim(k).WindowDuration    = 0.002;                   % carried, but not a dimens
 
 Supplying `Frequency` and `Level` specifically makes the written filename match the offline pipeline's default regex; without them MABR falls back to `ID`. See [Data Files](Data-Files.md).
 
+#### An ongoing background
+
+A stimulus can be embedded in a sound that plays continuously through the run ([Ongoing Backgrounds](Background.md)). Three more fields are interpreted on an entry:
+
+| Field | Meaning |
+|-------|---------|
+| `Background` | Key of the background this entry is embedded in; `''` (or absent) for none |
+| `BackgroundGain` | `[N x 1]` gain applied to the background over this presentation — AM, a gap. `[]` for none |
+| `BackgroundPhase` | `[N x 1]` phase deviation, in radians and starting at 0, of a **tone** background — FM. `[]` for none |
+
+and the backgrounds themselves are the set's fourth argument, one struct per distinct background:
+
+```matlab
+bg = struct('Key','noise-A','Kind','loop','SampleRate',cfg.DACSampleRate, ...
+            'signal',loop, ...            % one seamless lap, [n x 1]
+            'Type','Noise','Level',50,'HighPass',4000,'LowPass',16000,'Seed',1,'Calibrated',true);
+% or: struct('Key','tone-A','Kind','tone','SampleRate',fs,'Frequency',8000,'Amplitude',0.05, ...)
+
+stim(1).signal = tonePip;              stim(1).Background = 'noise-A';   % added to it
+stim(2).signal = zeros(n,1,'single');  stim(2).Background = 'noise-A';   % a gap in it
+stim(2).BackgroundGain = gapEnvelope;                                    % 1 ... 0 ... 1
+set = mabr.stim.StimulusSet(stim, cfg, [], bg);
+```
+
+An entry that only modulates its background still needs a `signal`: zeros of the event's length, which is what places its timing pulse. `Type`, `Level` and the rest describe the background in the records and are never read by the renderer. A run can have one background, so entries naming different ones (or none) cannot share a run — `mabr.stim.Schedule` refuses the plan.
+
+**Describe the background** (`Level`, and `HighPass`/`LowPass` for a noise). The set copies the description onto every entry embedded in it — `BackgroundLevel`, `BackgroundHighPass`, `BackgroundLowPass`, or `BackgroundFrequency` for a tone, in dB and Hz — and counts those among the entry's informative parameters. That is what keys a recording made in a background apart from the same stimulus in quiet in offline analysis. A value an entry already carries under one of those names is left as given. A background with none of them described cannot be keyed apart this way, and the log says so in red.
+
+To load such a bank from a file, save the entries and the backgrounds as two variables of one `.mat` (any names): `mabr.stim.StimulusSet.fromFile` takes the struct array with `Key` and `Kind` as the backgrounds.
+
 ### Loading it
 
 Save the struct array to a `.mat` file and the Stimulus panel's **Open…** button picks it up — [mabr.stim.StimulusSet.fromFile](../+mabr/+stim/StimulusSet.m) finds any variable that is a struct array with `signal` and `ID`. Headlessly:
@@ -132,7 +162,7 @@ Set `Seed` for a reproducible order — and, under `ISIMode = 'random'`, reprodu
 Two constraints worth knowing:
 
 - If a stimulus is longer than `MinISI` — the ISI, or the bottom of `ISIRange` — presentations are **summed** where they overlap and the condition is logged; the GUI warns before acquisition starts.
-- One run is recorded in one ring-buffer pass, so a run may not exceed `Config.maxInputBufferLength` (~5.8 min at 192 kHz). `renderSpec` refuses with `mabr:stim:Schedule:tooLong` rather than silently discarding the earliest sweeps. Intermixed strategies put every presentation in one run, so this is the ceiling that bites first — the GUI's plan summary shows the estimated duration before you start.
+- A run may be any length. One longer than the acquisition ring buffer (`Config.maxInputBufferLength`, ~5.8 min at 192 kHz) is archived as it streams and finalized from the archive, exactly as a run the ring holds is finalized from the ring; it used to be refused (`mabr:stim:Schedule:tooLong`). What a long run costs is memory: its decimated trace, 48 kB a second, and its live sweeps.
 
 ## Ordering presentations yourself
 
@@ -157,7 +187,7 @@ The contract is defined in one place, [mabr.stim.strategy.context](../+mabr/+sti
 | `sampleRate` | timing | Hz, the DAC rate the plan renders at |
 | `isi` / `isiMode` / `isiRange` / `minISI` / `meanISI` | timing | the spacing settings, as `Schedule` holds them |
 | `silencePad` | timing | s of silence bracketing each run |
-| `maxRunSamples` | timing | `Config.maxInputBufferLength` — one run is one ring-buffer pass |
+| `maxRunSamples` | timing | `Inf` — a run has no length limit (kept for strategies written when it was one ring-buffer pass) |
 | `randStream` | — | the schedule's own `RandStream`; **shuffle with this** |
 
 `ctx.params` is the field that makes a strategy readable. A bank almost never varies along one dimension — the ordinary ABR run is a Frequency × Level grid — and it lets you sort, group, and select by those dimensions **by name** instead of parsing IDs:
@@ -186,7 +216,7 @@ Indices are 1-based into the bank `ctx` describes. Empty runs are dropped rather
 ### Three rules
 
 1. **Shuffle from `ctx.randStream`** — `randperm(ctx.randStream,n)`, not `randperm(n)`. Building a plan must not perturb global `rng`, and it is what makes `Schedule.Seed` reproduce a whole session: order and, under `ISIMode = 'random'`, timing with it.
-2. **Watch the run length.** One run is recorded in one pass of the ring buffer, so roughly `numel(run)*ctx.meanISI*ctx.sampleRate` must stay under `ctx.maxRunSamples` (~5.8 min at 192 kHz). Putting every presentation in one run is what makes this bite; split into several and the ceiling is per-run.
+2. **A run may be any length.** One longer than the ring buffer is archived as it streams, so putting every presentation in one run is allowed; `ctx.maxRunSamples` is `Inf`.
 3. **Present each entry its `ctx.repetitions` count**, unless you mean not to. Departing is allowed and *logged*, not refused — but the usual cause is a cycle that assumed equal counts, not a design.
 
 Structural mistakes are errors rather than warnings, because no design intends them and none can be presented at all: an index off the end of the bank, a non-integer, a polarity that is not ±1.
