@@ -32,7 +32,8 @@ classdef Session < handle
 %     reject(...)           flag artifact sweeps (flags, never deletions)
 %     detect(...)           permutation-test each condition for a response
 %     measure(...)          the single-trial measures (RN, power test, Fsp,
-%                           split-half r, XCorrUp, DTWUp, per-sweep features)
+%                           split-half r, XCorrUp, DTWUp, the matched
+%                           filter TemplateP, per-sweep features)
 %     estimateThresholds()  a threshold per series, by a named method
 %                           (mabr.analysis.SeriesThreshold), curation kept
 %     pickPeaks(...)        waves I-V picked and tracked down each series
@@ -283,7 +284,8 @@ classdef Session < handle
         % The per-condition columns measure() writes (beside Features).
         MeasureColumns = ["RN","RNPM","ResponseRMS","BaselineRMS","F","PowerP","PowerF95", ...
             "SNR","SNRCorr","Fsp","FspDF1","FspDF2","FspP","SplitR","SplitRSD","SplitRP025", ...
-            "SplitRP975","SplitN","XCorrUp","XCorrLag","XCorrUp0","DTWUp","DTWLag","DTWLagRange"]
+            "SplitRP975","SplitN","XCorrUp","XCorrLag","XCorrUp0","DTWUp","DTWLag","DTWLagRange", ...
+            "TemplateP","TemplateZ","TemplateLag","TemplateBaselineP"]
 
         % The human columns of Thresholds, carried by key across re-analyses.
         CurationColumns = ["Decision","ManualValue","ManualKind","Note","ReviewedBy", ...
@@ -292,6 +294,13 @@ classdef Session < handle
         % The flag measure() gives a condition whose baseline holds the
         % previous presentation's response.
         FlagBaselineOverlap = "baseline overlaps the previous response"
+
+        % The flag measure() gives a condition the matched filter detects in
+        % the response window AND in the baseline (TemplateBaselineP below
+        % TemplateBaselineAlpha): a shape that is there before the stimulus
+        % is interference, not a response.
+        FlagTemplateBaseline = "template matches the baseline too (interference?)"
+        TemplateBaselineAlpha = 0.05
     end
 
     properties (Constant, Access = private)
@@ -1351,7 +1360,18 @@ classdef Session < handle
             %     the top level; DTWUp the same pair after time warping
             %     (SingleTrial.dtwUp: a lag of 0..MaxLag that changes along
             %     the response), with its mean lag DTWLag and the spread of
-            %     the lag DTWLagRange (ms).
+            %     the lag DTWLagRange (ms);
+            %   - TemplateP: the matched filter (SingleTrial.templateTest),
+            %     the condition's clean sweeps projected onto the next HIGHER
+            %     level's mean delayed 0..MaxLag and tested by balanced sign
+            %     flips (NumPermutations, its own stream conditionStream(Seed,
+            %     Key + "|template")), with the standardized projection
+            %     TemplateZ and the delay TemplateLag (ms). The top level has
+            %     no louder template and is cross-fitted between halves of its
+            %     own sweeps. TemplateBaselineP is the same test on the last
+            %     samples of the baseline, the template moved there; a
+            %     condition detected in both windows is flagged "template
+            %     matches the baseline too (interference?)".
             % A Keys subset is therefore widened to whole series.
             %
             % The baseline is measured only where it can be: when the shortest
@@ -1392,7 +1412,8 @@ classdef Session < handle
             %   T  (returned) obj.Conditions with RN, RNPM, ResponseRMS,
             %      BaselineRMS, F, PowerP, PowerF95, SNR, SNRCorr, Fsp, FspDF1,
             %      FspDF2, FspP, SplitR, SplitRSD, SplitRP025, SplitRP975, SplitN,
-            %      XCorrUp, XCorrLag, XCorrUp0, DTWUp, DTWLag, DTWLagRange and
+            %      XCorrUp, XCorrLag, XCorrUp0, DTWUp, DTWLag, DTWLagRange,
+            %      TemplateP, TemplateZ, TemplateLag, TemplateBaselineP and
             %      Features (cell of tables)
             arguments
                 obj
@@ -1477,6 +1498,8 @@ classdef Session < handle
             feats = cell(numel(targets),1);
             flags = strings(numel(targets),1);
             means = cell(numel(targets),1);
+            bases = cell(numel(targets),1);
+            zeroVar = false(numel(targets),1);
             rwMask = mabr.analysis.Artifacts.windowMask(t,rw);
             bwMask = mabr.analysis.Artifacts.windowMask(t,bw);
             shMask = mabr.analysis.Artifacts.windowMask(t,shw);
@@ -1509,6 +1532,8 @@ classdef Session < handle
                 fl = [fl reshape(string(S.Flags),1,[])]; %#ok<AGROW>
                 flags(q) = strjoin(unique(fl(fl ~= ""),'stable'),"; ");
                 means{q} = S.Mean;
+                bases{q} = br;
+                zeroVar(q) = any(string(S.Flags) == mabr.analysis.SingleTrial.FlagZeroVariance);
                 Xall = C.Sweeps{r};
                 if size(Xall,1) == nT && size(Xall,2) > 0
                     % Every sweep gets a row (the Trials tab shows the
@@ -1527,6 +1552,8 @@ classdef Session < handle
             % its series.
             iU = find(names == "XCorrUp",1);  iL = find(names == "XCorrLag",1);  i0 = find(names == "XCorrUp0",1);
             iD = find(names == "DTWUp",1);  iDL = find(names == "DTWLag",1);  iDR = find(names == "DTWLagRange",1);
+            iTP = find(names == "TemplateP",1);  iTZ = find(names == "TemplateZ",1);
+            iTL = find(names == "TemplateLag",1);  iTB = find(names == "TemplateBaselineP",1);
             maxLag = round(opts.MaxLag/dt);
             if lp ~= "" && ismember(lp,string(C.Properties.VariableNames))
                 % Louder is higher, on an attenuation axis lower (loudnessSign).
@@ -1536,17 +1563,39 @@ classdef Session < handle
                     for a = m(:).'
                         if ~isfinite(lev(a)), continue; end
                         louder = m(isfinite(lev(m)) & lev(m) > lev(a));
-                        if isempty(louder), continue; end
+                        extA = mabr.analysis.Session.extentMask(t,C.Extent(targets(a),:));
+                        if isempty(louder)
+                            % The top level: the matched filter cross-fitted.
+                            if ~zeroVar(a)
+                                [V(a,iTZ),V(a,iTP),V(a,iTL),V(a,iTB)] = obj.templateMeasure( ...
+                                    targets(a),[],rwMask & extA,bases{a},0,dt,opts);
+                            end
+                            continue
+                        end
                         [~,k] = min(lev(louder));
                         b = louder(k);
-                        rr = rwMask & mabr.analysis.Session.extentMask(t,C.Extent(targets(a),:)) ...
+                        rr = rwMask & extA ...
                             & mabr.analysis.Session.extentMask(t,C.Extent(targets(b),:));
                         if ~any(rr) || isempty(means{a}) || isempty(means{b}), continue; end
                         [V(a,iU),V(a,iL),V(a,i0)] = mabr.analysis.SingleTrial.xcorrUp( ...
                             means{a},means{b},rr,maxLag,dt);
                         [V(a,iD),V(a,iDL),V(a,iDR)] = mabr.analysis.SingleTrial.dtwUp( ...
                             means{a},means{b},rr,maxLag,dt);
+                        if ~zeroVar(a)
+                            [V(a,iTZ),V(a,iTP),V(a,iTL),V(a,iTB)] = obj.templateMeasure( ...
+                                targets(a),means{b},rr,bases{a},maxLag,dt,opts);
+                        end
                     end
+                end
+            end
+            % A shape the filter finds before the stimulus as well as after.
+            tb = V(:,iTP) < mabr.analysis.Session.TemplateBaselineAlpha & ...
+                 V(:,iTB) < mabr.analysis.Session.TemplateBaselineAlpha;
+            for q = find(tb(:)).'
+                if flags(q) == ""
+                    flags(q) = mabr.analysis.Session.FlagTemplateBaseline;
+                else
+                    flags(q) = flags(q) + "; " + mabr.analysis.Session.FlagTemplateBaseline;
                 end
             end
 
@@ -1562,7 +1611,7 @@ classdef Session < handle
             end
             C.Features(targets) = feats;
             known = [mabr.analysis.Session.FlagBaselineOverlap mabr.analysis.SingleTrial.FlagUnbalanced ...
-                mabr.analysis.SingleTrial.FlagZeroVariance];
+                mabr.analysis.SingleTrial.FlagZeroVariance mabr.analysis.Session.FlagTemplateBaseline];
             for q = 1:numel(targets)
                 r = targets(q);
                 old = strtrim(split(C.Flags(r),";"));
@@ -1621,7 +1670,7 @@ classdef Session < handle
             % METHOD. Method names one of SeriesThreshold.methods() --
             % "perm-glm", "perm-descending", "power-descending",
             % "fsp-descending", "presto", "suthakar-liberman" (once "xcorr",
-            % which still resolves), "xcorr-dtw" or "custom"
+            % which still resolves), "xcorr-dtw", "template-descending" or "custom"
             % (whose metric, model and criterion are read from
             % MethodSettings). Left "" (the DIRECT, legacy call every script
             % before named methods made), the
@@ -3100,7 +3149,7 @@ classdef Session < handle
             % the conditions do not hold, or "".
             %
             % A results file analysed before a measure existed (DTWUp, which
-            % came with xcorr-dtw) records every step's settings as they are
+            % came with xcorr-dtw, TemplateP with template-descending) records every step's settings as they are
             % now, so nothing else says its measures are incomplete: pick
             % such a method and the threshold step alone would re-run, and
             % refuse (mabr:analysis:Session:noMeasures). isStale lists the
@@ -4852,6 +4901,7 @@ classdef Session < handle
                 case "splithalf", c = "SplitR";
                 case "xcorr",     c = "XCorrUp";
                 case "dtw",       c = "DTWUp";
+                case "template",  c = "TemplateP";
                 case "snr",       c = "SNR";
                 otherwise,        c = "";
             end
@@ -4872,6 +4922,7 @@ classdef Session < handle
             Y.SplitRSD = get("SplitRSD");
             Y.XCorrUp  = get("XCorrUp");
             Y.DTWUp    = get("DTWUp");
+            Y.TemplateP = get("TemplateP");
             Y.SNR      = get("SNR");
             Y.NClean   = double(C.nClean(idx));
             Y.NPos     = double(C.nPos(idx));
@@ -5656,6 +5707,39 @@ classdef Session < handle
             str = ones(1,n);
             if ismember('SweepFile',C.Properties.VariableNames), str = C.SweepFile{r}; end
             if numel(str) == n, str = str(keep); else, str = ones(1,size(X,2)); end
+        end
+
+        function [Z,P,lagMs,PB] = templateMeasure(obj,r,template,rows,base,maxLag,dt,opts)
+            % measure()'s matched filter for condition row r: the response
+            % window (rows) against the louder mean (template; [] =
+            % cross-fit), then the same test on the baseline (base), the
+            % template moved by the distance between the two windows so it
+            % lies over the baseline's last samples. One stream per
+            % condition, apart from summary's, so the other measures are
+            % unchanged and a subset re-test is bit-identical.
+            Z = NaN; P = NaN; lagMs = NaN; PB = NaN;
+            [X,pol,str] = obj.cleanSweeps(r);
+            nT = numel(obj.Time);
+            if size(X,1) ~= nT || size(X,2) < 4 || ~any(rows), return; end
+            stream = mabr.analysis.Stats.conditionStream(opts.Seed, ...
+                obj.Conditions.Key(r) + "|template");
+            B = opts.NumPermutations;
+            [Z,P,lagMs] = mabr.analysis.SingleTrial.templateTest(X,pol,str,rows,template,maxLag,B,stream,dt);
+            if isempty(base) || ~any(base), return; end
+            ri = find(rows);  bi = find(base);
+            if numel(bi) < numel(ri), return; end
+            bi = bi(end-numel(ri)+1:end);
+            bRows = false(nT,1);  bRows(bi) = true;
+            if isempty(template)
+                tb = [];
+            else
+                off = ri(1) - bi(1);
+                tb  = NaN(nT,1);
+                src = (1:nT).' + off;
+                ok  = src >= 1 & src <= nT;
+                tb(ok) = template(src(ok));
+            end
+            [~,PB] = mabr.analysis.SingleTrial.templateTest(X,pol,str,bRows,tb,maxLag,B,stream,dt);
         end
 
         function [X,pol,str] = cleanSweeps(obj,r)

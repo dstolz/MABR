@@ -1191,6 +1191,8 @@ classdef TrialView < mabr.ui.analysis.View
                 yl = ['Sweep (by ' char(mabr.ui.analysis.TrialView.featureLabel(L.Feature)) ', smallest first)'];
             end
             obj.put('img_ylabel',H.ImageAxes.YLabel,'String',yl);
+            obj.put('img_sub',H.ImageAxes.Subtitle,'String', ...
+                char(mabr.ui.analysis.TrialView.orderNote(L.Order,L.Feature)));
             obj.labelTimeAxis(H.ImageAxes,Key="img_time");
         end
 
@@ -2018,6 +2020,9 @@ classdef TrialView < mabr.ui.analysis.View
                     v('SplitR'),v('SplitRSD'),v('SplitRP025'),v('SplitRP975')));
             end
             if isfinite(v('p')), parts(end+1) = "perm p " + mabr.ui.analysis.TrialView.pText(v('p')); end
+            if isfinite(v('TemplateP'))
+                parts(end+1) = "template p " + mabr.ui.analysis.TrialView.pText(v('TemplateP'));
+            end
             w = obj.waveReadout(S,ck);
             if w ~= "", parts(end+1) = w; end
             txt = strjoin(parts," · ");
@@ -2593,6 +2598,21 @@ classdef TrialView < mabr.ui.analysis.View
 
         function tf = isRatio(feature)
             tf = any(string(feature) == ["TemplateAmp","TemplateR"]);
+        end
+
+        function s = orderNote(order,feature)
+            % The sweep image's subtitle: a warning when the rows are sorted
+            % by a template feature. Each sweep is compared with the
+            % condition's own leave-one-out mean, and below threshold that
+            % mean is mostly noise, so sorting by it arranges noise into
+            % bands that look like a response. The baseline shows which it
+            % is: a response cannot start before the stimulus. The matched
+            % filter (TemplateP) uses the louder level's mean instead.
+            s = "";
+            if string(order) == "feature" && mabr.ui.analysis.TrialView.isRatio(feature)
+                s = "Sorting by a template feature makes bands out of noise as well: " + ...
+                    "bands before 0 ms are not a response";
+            end
         end
 
         function s = featureLabel(feature)

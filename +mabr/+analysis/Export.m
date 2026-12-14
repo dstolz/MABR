@@ -703,6 +703,7 @@ O.conditions = [ID,"stimulus","acq_mode","<params>","condition_key","series_key"
     "power_p","snr_db","snr_corr_db","fsp","fsp_df1","fsp_df2","fsp_p","split_r", ...
     "split_r_sd","split_r_p025","split_r_p975","split_n_per_half","split_avg_mode", ...
     "xcorr_up","xcorr_lag_ms","xcorr_up_lag0","dtw_up","dtw_lag_ms","dtw_lag_range_ms", ...
+    "template_p","template_z","template_lag_ms","template_baseline_p", ...
     "amp_unit","input_full_scale","flags",TAIL];
 O.thresholds = [ID,"stimulus","acq_mode","<group params>","series_key","level_param", ...
     "method","metric","model","criterion","criterion_unit","threshold_db","cens","thr_lo_db", ...
@@ -819,12 +820,16 @@ M('xcorr_up_lag0') = ["double" "r" "Correlation with the next-louder level's ave
 M('dtw_up') = ["double" "r" "Correlation with the next-louder level's average after dynamic time warping: a lag in [0, max lag] that changes along the response, smoothed over 2 ms; NA at the loudest level."];
 M('dtw_lag_ms') = ["double" "ms" "Mean lag of the warp behind dtw_up (this level later)."];
 M('dtw_lag_range_ms') = ["double" "ms" "Largest minus smallest lag of that warp: 0 when it is one rigid shift."];
+M('template_p') = ["double" "p" "Matched-filter p: the sweeps projected onto the next-louder level's average (delayed 0 to max lag), one-sided sign-flip test; at the loudest level the template comes from the other half of its own sweeps (cross-fit)."];
+M('template_z') = ["double" "" "Standardized projection behind template_p (null SD units)."];
+M('template_lag_ms') = ["double" "ms" "Delay of the template at template_z (this level later); 0 when cross-fitted."];
+M('template_baseline_p') = ["double" "p" "The same matched-filter test on the baseline, the template moved there: small values mean the shape is there before the stimulus (interference)."];
 M('amp_unit') = ["string" "" "What the *_uv columns are: uV (volts at the electrodes x 1e6), uV-unscaled (input full scale assumed 1), converter-x1e6 (converter units x 1e6), or mixed."];
 M('input_full_scale') = ["double" "V" "Input full scale the recording was scaled by (NA when not recorded)."];
 M('flags') = ["string" "" "Flags, ; separated."];
 M('level_param') = ["string" "" "The parameter the series is swept along (e.g. Level)."];
-M('method') = ["string" "" "Threshold method: perm-glm, perm-descending, power-descending, fsp-descending, presto, suthakar-liberman, xcorr-dtw or custom."];
-M('metric') = ["string" "" "Per-level statistic: detection, power, fsp, splithalf, xcorr, dtw, snr or strength."];
+M('method') = ["string" "" "Threshold method: perm-glm, perm-descending, power-descending, fsp-descending, presto, suthakar-liberman, xcorr-dtw, template-descending or custom."];
+M('metric') = ["string" "" "Per-level statistic: detection, power, fsp, template, splithalf, xcorr, dtw, snr or strength."];
 M('model') = ["string" "" "Model actually used: descending, glm, presto-sigmoid, presto-power, isotonic, sigmoid or minimum."];
 M('criterion') = ["double" "" "Criterion the metric was judged at (unit in criterion_unit)."];
 M('criterion_unit') = ["string" "" "p, probability, r, dB, statistic or fraction of range."];
@@ -1515,6 +1520,10 @@ fx.xcorr_up_lag0 = toDbl(tcol(C,'XCorrUp0',NaN),n);
 fx.dtw_up = toDbl(tcol(C,'DTWUp',NaN),n);
 fx.dtw_lag_ms = toDbl(tcol(C,'DTWLag',NaN),n);
 fx.dtw_lag_range_ms = toDbl(tcol(C,'DTWLagRange',NaN),n);
+fx.template_p = toDbl(tcol(C,'TemplateP',NaN),n);
+fx.template_z = toDbl(tcol(C,'TemplateZ',NaN),n);
+fx.template_lag_ms = toDbl(tcol(C,'TemplateLag',NaN),n);
+fx.template_baseline_p = toDbl(tcol(C,'TemplateBaselineP',NaN),n);
 fx.amp_unit = c.AmpUnits;
 fx.input_full_scale = inputFullScale(R,cf,n);
 fx.flags = flagText(tcol(C,'Flags',""),n);
@@ -1654,7 +1663,7 @@ levels = toDbl(tcol(C,lp,NaN),height(C));
 levels = levels(idx);
 Y = struct();
 map = ["P","p"; "IsSig","isSig"; "Strength","strength"; "PowerP","PowerP"; "FspP","FspP"; ...
-       "SplitR","SplitR"; "SplitRSD","SplitRSD"; "XCorrUp","XCorrUp"; "DTWUp","DTWUp"; "SNR","SNR"; ...
+       "SplitR","SplitR"; "SplitRSD","SplitRSD"; "XCorrUp","XCorrUp"; "DTWUp","DTWUp"; "TemplateP","TemplateP"; "SNR","SNR"; ...
        "NClean","nClean"; "NPos","nPos"; "NNeg","nNeg"];
 for k = 1:size(map,1)
     if ismember(map(k,2),string(C.Properties.VariableNames))
@@ -3689,6 +3698,7 @@ switch metric
     case "splithalf", c = "SplitR";
     case "xcorr",     c = "XCorrUp";
     case "dtw",       c = "DTWUp";
+    case "template",  c = "TemplateP";
     case "snr",       c = "SNR";
     case "detection", c = "p";
     otherwise,        c = "";

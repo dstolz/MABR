@@ -23,6 +23,8 @@ classdef SeriesThreshold
 %     presto            split-half r -> ABRpresto-like fit, r = 0.30
 %     suthakar-liberman correlation with the next-louder level >= 0.35 -> same rule
 %     xcorr-dtw         the same after dynamic time warping >= 0.40 -> same rule
+%     template-descending  matched filter: the sweeps projected onto the
+%                       next-louder level's mean (sign-flip p) -> lowest of K
 %     custom            metric, model and criterion read from the settings
 %
 %   suthakar-liberman is named for the paper its statistic and criterion come
@@ -97,7 +99,7 @@ classdef SeriesThreshold
     properties (Constant)
         % Method Ids, in dropdown order.
         Ids = ["perm-glm","perm-descending","power-descending","fsp-descending", ...
-               "presto","suthakar-liberman","xcorr-dtw","custom"]
+               "presto","suthakar-liberman","xcorr-dtw","template-descending","custom"]
 
         % Ids a method was once called, each with the Id it is called now
         % (canonicalId). Settings, results and scripts saved before a rename
@@ -107,12 +109,12 @@ classdef SeriesThreshold
         RetiredAs  = "suthakar-liberman"
 
         % Per-level metrics, models and criterion modes a custom method takes.
-        Metrics        = ["detection","power","fsp","splithalf","xcorr","dtw","snr","strength"]
+        Metrics        = ["detection","power","fsp","template","splithalf","xcorr","dtw","snr","strength"]
         Models         = ["descending","glm","presto","isotonic","sigmoid","minimum"]
         CriterionModes = ["p","probability","absolute","fraction"]
 
         % The metrics that are p-values (detected = p < Alpha).
-        PMetrics = ["detection","power","fsp"]
+        PMetrics = ["detection","power","fsp","template"]
 
         % Every Status estimate() can report.
         Statuses = ["ok","no-response","all-respond","insufficient","failed"]
@@ -125,7 +127,7 @@ classdef SeriesThreshold
         function M = methods()
             % The named methods, one row each, in dropdown order.
             %
-            %   M  (returned) [8 x 1] struct array: Id, Label, Metric, Model,
+            %   M  (returned) [9 x 1] struct array: Id, Label, Metric, Model,
             %      CriterionMode, Criterion, CriterionUnit, NeedsMeasures.
             %      Criterion is the method's default (p-methods: the default
             %      Alpha, 0.05); the custom row shows the default settings'
@@ -145,6 +147,8 @@ classdef SeriesThreshold
                      "xcorr","descending","absolute",0.35)
                 mrow("xcorr-dtw","Correlation with next-louder level after time warping ≥ 0.40 (DTW)", ...
                      "dtw","descending","absolute",0.40)
+                mrow("template-descending","Matched filter: projection onto next-louder level (sign-flip test) → lowest of 2 consecutive", ...
+                     "template","descending","p",0.05)
                 mrow("custom","Custom…","detection","glm","probability",0.5)];
         end
 
@@ -326,6 +330,7 @@ classdef SeriesThreshold
             %             IsSig     permutation verdict (legacy gate)
             %             Strength  permutation statistic
             %             PowerP    power-test p          FspP   Fsp p
+            %             TemplateP matched-filter p (templateTest)
             %             SplitR    split-half r          SplitRSD  its SD
             %             XCorrUp   r with the next-louder level
             %             DTWUp     the same after time warping
@@ -884,7 +889,7 @@ end
 
 function tf = needsMeasures(metric)
 % Metrics that Session.measure computes (detect computes the others).
-tf = ismember(metric,["power","fsp","splithalf","xcorr","dtw","snr"]);
+tf = ismember(metric,["power","fsp","template","splithalf","xcorr","dtw","snr"]);
 end
 
 function u = criterionUnit(mode,metric)
@@ -932,7 +937,7 @@ end
 if ~ismember(mode,mabr.analysis.SeriesThreshold.CriterionModes)
     why = string(sprintf('unknown criterion mode "%s".',mode)); return
 end
-isP = ismember(metric,["detection","power","fsp"]);
+isP = ismember(metric,mabr.analysis.SeriesThreshold.PMetrics);
 switch model
     case "descending"
         if isP && mode ~= "p"
@@ -1004,7 +1009,7 @@ function Y = normalizeY(Y,n)
 % Every Y column as [n x 1] double: missing values NaN, missing counts Inf
 % (an unknown count does not make a level unusable), IsSig as 0/1/NaN,
 % ZeroVariance as 0/1/NaN (NaN: not said).
-names  = ["P","IsSig","Strength","PowerP","FspP","SplitR","SplitRSD","XCorrUp","DTWUp", ...
+names  = ["P","IsSig","Strength","PowerP","FspP","TemplateP","SplitR","SplitRSD","XCorrUp","DTWUp", ...
           "SNR","NClean","NPos","NNeg","Override","ZeroVariance"];
 counts = ["NClean","NPos","NNeg"];
 for f = names
@@ -1033,6 +1038,7 @@ switch metric
     case "detection", v = Y.P;
     case "power",     v = Y.PowerP;
     case "fsp",       v = Y.FspP;
+    case "template",  v = Y.TemplateP;
     case "splithalf", v = Y.SplitR;
     case "xcorr",     v = Y.XCorrUp;
     case "dtw",       v = Y.DTWUp;
@@ -1044,7 +1050,7 @@ end
 function [D,crit] = detections(y,m,alpha)
 % The detection at each (usable, ascending) level, before overrides, and the
 % criterion it was judged against.
-isP = ismember(m.Metric,["detection","power","fsp"]);
+isP = ismember(m.Metric,mabr.analysis.SeriesThreshold.PMetrics);
 if isP
     crit = alpha;
     if m.CriterionMode == "p" && isfinite(m.Criterion), crit = m.Criterion; end
@@ -1100,7 +1106,7 @@ end
 function R = fitSeries(L,y,D,Dperm,ex,m,opts,K,step)
 % Steps 5-8 of estimate(): the model on the usable levels L (ascending, in
 % the fitting direction). Returns the result in that direction.
-isP = ismember(m.Metric,["detection","power","fsp"]);
+isP = ismember(m.Metric,mabr.analysis.SeriesThreshold.PMetrics);
 n   = numel(L);
 R   = newResult(m.Model);
 R.FitTarget = fitTargetOf(m,isP);
@@ -1626,6 +1632,9 @@ switch metric
         end
     case "power"
         s = sprintf('response power vs ± reference, sign-flip test, α %g, %d permutations',a,B);
+    case "template"
+        s = sprintf(['matched filter on the next-louder level''s average, lag ≤ %g ms, ' ...
+            'sign-flip test, α %g, %d permutations'],double(setting(settings,'MaxLag',0.3)),a,B);
     otherwise
         s = sprintf('Fsp with estimated degrees of freedom, α %g',a);
 end

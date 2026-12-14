@@ -3883,6 +3883,7 @@ classdef SeriesView < mabr.ui.analysis.View
                 case "presto",           s = "Split-half r (presto)";
                 case "suthakar-liberman", s = "Suthakar & Liberman";
                 case "xcorr-dtw",        s = "Next-level correlation (DTW)";
+                case "template-descending", s = "Matched filter (template)";
                 otherwise,               s = string(label);
             end
         end
@@ -4000,9 +4001,10 @@ classdef SeriesView < mabr.ui.analysis.View
 
         function c = pColumn(metric)
             switch string(metric)
-                case "power", c = "PowerP";
-                case "fsp",   c = "FspP";
-                otherwise,    c = "p";
+                case "power",    c = "PowerP";
+                case "fsp",      c = "FspP";
+                case "template", c = "TemplateP";
+                otherwise,       c = "p";
             end
         end
 
@@ -4015,6 +4017,7 @@ classdef SeriesView < mabr.ui.analysis.View
                 case "strength",  c = "strength";
                 case "power",     c = "PowerP";
                 case "fsp",       c = "FspP";
+                case "template",  c = "TemplateP";
                 otherwise,        c = "p";
             end
         end
@@ -4026,6 +4029,7 @@ classdef SeriesView < mabr.ui.analysis.View
                 case "dtw",       s = "r with next louder (DTW)";
                 case "snr",       s = "SNR (dB)";
                 case "strength",  s = "Permutation statistic";
+                case "template",  s = "Matched-filter p";
                 otherwise,        s = string(metric);
             end
         end

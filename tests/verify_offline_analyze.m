@@ -140,7 +140,15 @@ for k = unique(sk).'
     assert(all(isfinite(C.DTWUp(below))) && all(C.DTWLag(below) >= 0 & C.DTWLag(below) <= st.MaxLag + dt) && ...
         all(C.DTWLagRange(below) >= 0),'DTWUp missing below the top of %s, or its lag out of [0 MaxLag].',k);
     assert(isscalar(unique(C.SplitN(r))),'The split-half K differs within %s.',k);
+    % The matched filter: every level has one, the top cross-fitted (lag 0).
+    assert(all(isfinite(C.TemplateP(r)) & isfinite(C.TemplateZ(r)) & isfinite(C.TemplateBaselineP(r))), ...
+        'TemplateP / TemplateZ / TemplateBaselineP missing in %s.',k);
+    assert(C.TemplateLag(r(top)) == 0 && all(C.TemplateLag(below) >= 0 & C.TemplateLag(below) <= st.MaxLag + dt), ...
+        'TemplateLag is not 0 at the top of %s, or out of [0 MaxLag] below it.',k);
+    assert(C.TemplateP(r(top)) < 0.05,'The cross-fitted top level of %s is not detected (p %.3f).',k,C.TemplateP(r(top)));
 end
+qb = C.TemplateBaselineP(quiet);
+assert(mean(qb < 0.05) < 0.2,'The matched filter detects %.0f%% of no-response baselines.',100*mean(qb < 0.05));
 fprintf(['  PASS Part A: measure writes every column (Features one row per sweep); no-response ' ...
     'conditions: median RN/RNPM %.3f, median SNR %+.2f dB; XCorrUp and DTWUp NaN at each top level; ' ...
     'one split-half K per series (%s) (analyze %.1f s)\n'], ...
@@ -206,6 +214,18 @@ for r = find(Tw.Stimulus == "Tone").'
         mabr.analysis.SeriesThreshold.formatValue(Tx.Final(r),Tx.FinalCensored(r),Tx.FinalLo(r),Tx.FinalHi(r)), ...
         mabr.analysis.SeriesThreshold.formatValue(Tw.Final(r),Tw.FinalCensored(r),Tw.FinalLo(r),Tw.FinalHi(r)),tr);
 end
+% The matched filter by the same descending rule, from TemplateP.
+sd.ThresholdMethod = "template-descending";
+s.analyze(sd,From="thresholds");
+Tt = s.Thresholds;
+assert(all(Tt.Method == "template-descending" & Tt.Metric == "template" & Tt.CriterionUnit == "p"), ...
+    'template-descending rows do not name their own metric.');
+for r = find(Tt.Stimulus == "Tone").'
+    tr = truthOf(r);
+    assert(abs(Tt.Final(r) - tr) <= step, ...
+        '%s: template-descending %s is not within one step of the truth %g.',Tt.Key(r), ...
+        mabr.analysis.SeriesThreshold.formatValue(Tt.Final(r),Tt.FinalCensored(r),Tt.FinalLo(r),Tt.FinalHi(r)),tr);
+end
 xTxt = strjoin(compose('%.1f',Tx.Final(tone)),", ");
 wTxt = strjoin(compose('%.1f',Tw.Final(tone)),", ");
 s.analyze(st,From="thresholds");
@@ -241,6 +261,15 @@ catch ME
     id = string(ME.identifier);
 end
 assert(id == "mabr:analysis:Session:noMeasures",'A thresholds re-run without DTWUp gave "%s".',id);
+% The same for results made before the matched filter existed.
+R = load(s.saveResults(fullfile(root,"pre_template.mat"),IncludeSweeps=false));
+R.Conditions = removevars(R.Conditions,["TemplateP","TemplateZ","TemplateLag","TemplateBaselineP"]);
+so = mabr.analysis.Session.fromResults(R,Verbose=false);
+stt = st;  stt.ThresholdMethod = "template-descending";
+assert(~so.isStale(st) && so.missingMeasure(st) == "",'Results without TemplateP are stale for perm-glm.');
+[tf,D] = so.isStale(stt);
+assert(tf && so.missingMeasure(stt) == "TemplateP" && any(D.Step == "measure" & D.Field == "TemplateP"), ...
+    'Results without TemplateP are not stale from measure for template-descending.');
 % Results analysed under the method's retired Id "xcorr" are current for
 % suthakar-liberman, the name it was given -- to the session and to Batch.
 sx = st;  sx.ThresholdMethod = "suthakar-liberman";

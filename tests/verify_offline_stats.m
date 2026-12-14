@@ -50,6 +50,14 @@ function verify_offline_stats()
 %   where that wave is expected); wavesFor's Offset moves a set of windows,
 %   and a series 0.3 ms late tracked in windows moved by it gives the same
 %   waves.
+%   Part L (the matched filter, SingleTrial.templateTest): under H0 --
+%   coloured noise, a polarity-locked CM as large as the noise and a 600 Hz
+%   interferer of random phase in every sweep -- it rejects at its nominal
+%   rate with a louder level's template and cross-fitted, and a CM 3x the
+%   noise changes nothing; near threshold it detects far more often than the
+%   power test on the same sweeps; a known delay of the response is
+%   recovered as the lag and never read as an earlier one; too few sign
+%   patterns give NaN; the global random stream is untouched.
 %
 %   Run:  >> verify_offline_stats
 %
@@ -843,6 +851,75 @@ fprintf(['  PASS Part K: default tracking of the noiseless 16 kHz series 80-%d d
     'windows gives the same waves (%.2f samples)\n'], ...
     thr16,worstK,numel(levK)*numel(W16),lostK(3),lostS(2),o,max(errD));
 
+% ---- Part L: the matched filter ---------------------------------------------
+gen  = RandStream('threefry','Seed',1201);
+perm = RandStream('threefry','Seed',1202);
+nT = numel(tAll);  N = 64;  B = 199;  L = 4;
+pol = (-1).^(0:N-1);
+yT  = mabrtest.SyntheticABR.template(tAll,80,16,truth);        % the louder level's shape
+noiseOf = @(g) bandNoise(g,bb,aa,nT,N);
+sig0 = std(reshape(noiseOf(gen),[],1));
+yT   = yT/max(abs(yT))*sig0;                                   % its scale is immaterial
+tt   = tAll/1000;
+nC = 200;  pT = zeros(nC,1);  pX = pT;  pB = pT;
+gState = rng;
+for c = 1:nC
+    E  = noiseOf(gen);
+    ph = 2*pi*rand(gen,1,N);
+    X  = E + sig0*sin(2*pi*1000*tt + 2*pi*rand(gen)).*pol + sig0*sin(2*pi*600*tt + ph);
+    [~,pT(c)] = mabr.analysis.SingleTrial.templateTest(X,pol,[],resp,yT,L,B,perm,dtms);
+    [~,pX(c)] = mabr.analysis.SingleTrial.templateTest(X,pol,[],resp,[],0,B,perm,dtms);
+    if c <= 60
+        [~,pB(c)] = mabr.analysis.SingleTrial.powerTest(X,pol,[],resp,B,perm);
+    end
+end
+assert(isequal(rng,gState),'templateTest drew from the global random stream.');
+fpT = mean(pT < 0.05);  fpX = mean(pX < 0.05);
+assert(fpT >= 0.02 && fpT <= 0.09,'templateTest false-positive rate %.3f at alpha 0.05 is outside [0.02 0.09].',fpT);
+assert(fpX >= 0.02 && fpX <= 0.09,'the cross-fitted test''s false-positive rate %.3f is outside [0.02 0.09].',fpX);
+% A CM, however large, cannot reach it: the balanced mean cancels it and
+% the null is made of the residuals within each polarity.
+cm3 = 3*sig0*sin(2*pi*1000*tt).*pol;
+[z0,p0] = mabr.analysis.SingleTrial.templateTest(E,pol,[],resp,yT,L,B,RandStream('threefry','Seed',7),dtms);
+[z1,p1] = mabr.analysis.SingleTrial.templateTest(E + cm3,pol,[],resp,yT,L,B,RandStream('threefry','Seed',7),dtms);
+assert(p1 == p0 && abs(z1 - z0) <= 1e-9*max(abs(z0),1),'the matched filter changed when a CM was added (p %.3f -> %.3f).',p0,p1);
+
+% Power near threshold: a quieter (later) response of response power a
+% tenth of the residual noise power, template from the louder level.
+yQ = mabrtest.SyntheticABR.template(tAll,40,16,truth);
+yQ = yQ/sqrt(mean(yQ(resp).^2))*sqrt(0.1)*sig0/sqrt(N);
+nP = 100;  dT = false(nP,1);  dP = dT;  lag = NaN(nP,1);
+for c = 1:nP
+    X = noiseOf(gen) + yQ;
+    [~,q,lag(c)] = mabr.analysis.SingleTrial.templateTest(X,pol,[],resp,yT,L,B,perm,dtms);
+    dT(c) = q < 0.05;
+    [~,q] = mabr.analysis.SingleTrial.powerTest(X,pol,[],resp,B,perm);
+    dP(c) = q < 0.05;
+end
+assert(mean(dT) >= 0.4 && mean(dT) >= mean(dP) + 0.2, ...
+    'near threshold the matched filter detects %.0f%% and the power test %.0f%%: not the gain a known shape gives.', ...
+    100*mean(dT),100*mean(dP));
+
+% A known delay is recovered; a response EARLIER than the template is not
+% read as a delay (lag 0 is the most it can say), and it is still found.
+d = 3;
+yD = [zeros(d,1); yT(1:end-d)];
+X  = 0.05*sig0*noiseOf(gen) + yD;
+[zD,pD,lD] = mabr.analysis.SingleTrial.templateTest(X,pol,[],resp,yT,L,B,perm,dtms);
+assert(abs(lD - d*dtms) < 1e-9 && pD < 0.01 && zD > 5,'a %d-sample delay came back as %.3f ms (p %.3f).',d,lD,pD);
+yE = [yT(d+1:end); zeros(d,1)];
+[~,~,lE] = mabr.analysis.SingleTrial.templateTest(0.05*sig0*noiseOf(gen) + yE,pol,[],resp,yT,L,B,perm,dtms);
+assert(lE == 0,'an earlier response came back as a delay of %.3f ms.',lE);
+[~,pS] = mabr.analysis.SingleTrial.templateTest(0.05*sig0*noiseOf(gen) + yT,pol,[],resp,[],0,B,perm,dtms);
+assert(pS == 1/(B + 1),'a strong response cross-fitted gave p %.3f, not the smallest.',pS);
+% Too few distinct sign patterns: no p.
+[z8,p8] = mabr.analysis.SingleTrial.templateTest(E(:,1:8),pol(1:8),[],resp,yT,L,B,perm,dtms);
+assert(isnan(z8) && isnan(p8),'eight sweeps must get no matched-filter p.');
+fprintf(['  PASS Part L: matched filter FP %.3f (louder template) / %.3f (cross-fit) with CM and ' ...
+    'interference, blind to a CM 3x the noise (power-test FP %.3f); near threshold %.0f%% vs the power ' ...
+    'test''s %.0f%%; a %d-sample delay recovered, never an earlier one; no p from 8 sweeps\n'], ...
+    fpT,fpX,mean(pB(1:60) < 0.05),100*mean(dT),100*mean(dP),d);
+
 % ---- leaks -------------------------------------------------------------------
 tm = timerfindall;
 tags = strings(0,1);
@@ -854,6 +931,12 @@ fprintf('== verify_offline_stats PASSED ==\n');
 end
 
 % =============================================================================
+function E = bandNoise(g,bb,aa,nT,N)
+% N sweeps of nT samples of 300-3000 Hz noise, the filter's edges cut off.
+E = filtfilt(bb,aa,randn(g,nT+200,N));
+E = E(101:100+nT,:);
+end
+
 function A = anchorTable(level,wave,kind,state,latency)
 % One anchor row in the shape mabr.analysis.Peaks.track takes.
 A = table(level,string(wave),string(kind),string(state),latency, ...

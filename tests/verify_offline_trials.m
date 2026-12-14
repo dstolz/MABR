@@ -163,7 +163,7 @@ want = ["Tone 4 kHz","80 dB", ...
     "RN " + St.formatUV(C.RN(r),2), sprintf("SNR %.1f dB",C.SNR(r)), ...
     "F " + sprintf('%.2g',C.F(r)) + " (p " + sprintf('%.3g',C.PowerP(r)) + ")", ...
     "Fsp " + sprintf('%.2g',C.Fsp(r)) + " (p " + sprintf('%.3g',C.FspP(r)) + ")", ...
-    "perm p " + sprintf('%.3g',C.p(r))];
+    "perm p " + sprintf('%.3g',C.p(r)), "template p " + sprintf('%.3g',C.TemplateP(r))];
 for w = want
     assert(contains(h,w),'The header lacks "%s": %s',w,h);
 end
@@ -267,7 +267,14 @@ f = D.FV(D.Display);
 assert(issorted(f(isfinite(f))) && maxDiff(H.Image.CData(1,:),1e6*C.Sweeps{r}(:,D.Display(1)).') < 1e-9, ...
     'Ordered by the feature, the image rows are not sorted by it.');
 assert(contains(string(H.ImageAxes.YLabel.String),"by P–P"),'The image does not say it is sorted.');
+assert(strlength(string(H.ImageAxes.Subtitle.String)) == 0,'A sort by P–P is warned about.');
+% Sorted by a template feature the image warns that noise forms bands too.
+setCtl(tagged(app,'AnalysisTrialsFeature'),'TemplateR');
+assert(contains(string(H.ImageAxes.Subtitle.String),"bands before 0 ms are not a response"), ...
+    'Sorted by Template r, the image does not warn about bands made of noise.');
 setCtl(tagged(app,'AnalysisTrialsOrder'),'acquisition');
+assert(strlength(string(H.ImageAxes.Subtitle.String)) == 0,'In acquisition order the warning stays.');
+setCtl(tagged(app,'AnalysisTrialsFeature'),'P2P');
 setCtl(tagged(app,'AnalysisTrialsIncludeRejected'),false);
 D = v.Trial;
 assert(numel(D.Display) == sum(~C.Rejected{r}) && size(H.Image.CData,1) == numel(D.Display) && ...

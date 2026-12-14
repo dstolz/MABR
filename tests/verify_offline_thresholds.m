@@ -820,7 +820,8 @@ fprintf('  PASS finalValue for every decision, formatValue texts, belowThreshold
 
 %% ====================================================== M. methods, resolve, definitions
 M = ST.methods();
-ids = ["perm-glm","perm-descending","power-descending","fsp-descending","presto","suthakar-liberman","xcorr-dtw","custom"];
+ids = ["perm-glm","perm-descending","power-descending","fsp-descending","presto","suthakar-liberman","xcorr-dtw", ...
+       "template-descending","custom"];
 labels = ["Permutation test " + ARROW + " psychometric fit (GLM, p = 0.5)"
           "Permutation test " + ARROW + " lowest of 2 consecutive detected levels"
           "Response power vs " + PM + " reference (sign-flip test) " + ARROW + " lowest of 2 consecutive"
@@ -828,15 +829,30 @@ labels = ["Permutation test " + ARROW + " psychometric fit (GLM, p = 0.5)"
           "Split-half correlation r " + GE + " 0.30 (ABRpresto-like fit)"
           "Suthakar & Liberman 2019: correlation with next-louder level " + GE + " 0.35 " + ARROW + " lowest of 2 consecutive"
           "Correlation with next-louder level after time warping " + GE + " 0.40 (DTW)"
+          "Matched filter: projection onto next-louder level (sign-flip test) " + ARROW + " lowest of 2 consecutive"
           "Custom" + ELL].';
-assert(numel(M) == 8 && isequal([M.Id],ids) && isequal(ST.Ids,ids),'methods() Ids or order are wrong.');
+assert(numel(M) == 9 && isequal([M.Id],ids) && isequal(ST.Ids,ids),'methods() Ids or order are wrong.');
 assert(isequal([M.Label],labels),'methods() labels differ from the contract.');
-assert(isequal([M.Metric],["detection","detection","power","fsp","splithalf","xcorr","dtw","detection"]) && ...
-    isequal([M.Model],["glm","descending","descending","descending","presto","descending","descending","glm"]) && ...
-    isequal([M.CriterionMode],["probability","p","p","p","absolute","absolute","absolute","probability"]) && ...
-    isequal([M.Criterion],[0.5 0.05 0.05 0.05 0.30 0.35 0.40 0.5]) && ...
-    isequal([M.CriterionUnit],["probability","p","p","p","r","r","r","probability"]) && ...
-    isequal([M.NeedsMeasures],[false false true true true true true false]),'methods() table columns are wrong.');
+assert(isequal([M.Metric],["detection","detection","power","fsp","splithalf","xcorr","dtw","template","detection"]) && ...
+    isequal([M.Model],["glm","descending","descending","descending","presto","descending","descending","descending","glm"]) && ...
+    isequal([M.CriterionMode],["probability","p","p","p","absolute","absolute","absolute","p","probability"]) && ...
+    isequal([M.Criterion],[0.5 0.05 0.05 0.05 0.30 0.35 0.40 0.05 0.5]) && ...
+    isequal([M.CriterionUnit],["probability","p","p","p","r","r","r","p","probability"]) && ...
+    isequal([M.NeedsMeasures],[false false true true true true true true false]),'methods() table columns are wrong.');
+% template-descending: the descending rule on TemplateP, as perm-descending
+% on P -- the same p-values give the same answer -- and its definition names
+% the matched filter, its lag and its permutations.
+Yt = struct('TemplateP',[0.5 0.5 0.5 0.03 0.03 0.005 0.005 0.005 0.005].');
+ot = ST.estimate(L,Yt,"template-descending",MinSweeps=0,MinPerPolarity=0);
+op = ST.estimate(L,struct('P',Yt.TemplateP),"perm-descending",MinSweeps=0,MinPerPolarity=0);
+assert(isequaln(ot.Threshold,op.Threshold) && ot.Status == op.Status && isequaln([ot.ThrLo ot.ThrHi],[op.ThrLo op.ThrHi]), ...
+    'template-descending on TemplateP %g, perm-descending on the same P %g.',ot.Threshold,op.Threshold);
+dt8 = ST.definition("template-descending");
+assert(contains(dt8,"matched filter on the next-louder level's average, lag " + LE + " 0.3 ms") && ...
+    contains(dt8,"1000 permutations") && contains(dt8,"2 consecutive detected responses"), ...
+    'template-descending definition: "%s".',dt8);
+mc = ST.resolve("custom",struct('ThresholdMetric',"template",'ThresholdModel',"glm",'CriterionMode',"probability"));
+assert(mc.NeedsMeasures && mc.Metric == "template",'a custom glm on the template p does not resolve.');
 m = ST.resolve("perm-descending",struct('Alpha',0.01,'MinConsecutive',3));
 assert(m.Criterion == 0.01 && contains(m.Label,"lowest of 3 consecutive"),'resolve did not apply Alpha/K: %s.',m.Label);
 m = ST.resolve("suthakar-liberman",struct('MinConsecutive',3));

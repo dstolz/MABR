@@ -56,6 +56,9 @@ classdef SingleTrial
 %     balancedMean   polarity-balanced mean, SEM and the pooled variance
 %     plusMinus      Schimmel's +/- reference with polarity-balanced signs
 %     powerTest      sign-flip permutation p for F
+%     templateTest   matched filter: sign-flip p for the projection onto a
+%                    known shape (the next-louder level's mean), delayed
+%                    0..maxLag; cross-fitted between halves with no template
 %     fsp            Fsp with an estimated numerator df (Satterthwaite, with
 %                    Srivastava's bias-corrected trace)
 %     splitHalf      ABRpresto-like resampled split-half correlation
@@ -282,6 +285,117 @@ classdef SingleTrial
                 done = done + nb;
             end
             p = (1 + sum(Fnull >= F))/(B + 1);
+        end
+
+        % =================================================================
+        %  Detection by a matched filter (template)
+        % =================================================================
+        function [Z,p,lagMs] = templateTest(X,pol,strata,rows,template,maxLagSamples,B,stream,dtMs)
+            % Sign-flip test of the projection of a condition onto a known
+            % response shape: the matched filter.
+            %
+            % The template is a waveform from INDEPENDENT data -- in Session
+            % the next-louder level's balanced mean -- so nothing about this
+            % condition went into it and the test is not circular (unlike the
+            % per-sweep TemplateR of features, whose template is the
+            % condition's own leave-one-out mean). Over rows the template is
+            % demeaned and scaled to unit norm, and delayed by 0..maxLag
+            % samples (a quieter response is never earlier: the rule xcorrUp
+            % and dtwUp follow). For each delay the statistic is the
+            % projection of the balanced mean onto that template in units of
+            % its null SD; the observed Z is the largest over the delays, and
+            % so is each permutation's, which is what keeps the test at its
+            % level despite the search. The null is powerTest's: balanced
+            % signs within each file x polarity group applied to the group
+            % RESIDUALS (odd groups scaled as there), so a polarity-locked CM
+            % cancels in the null as it does in the balanced mean. One-sided:
+            % a response looks like the template, not like its inverse.
+            %
+            % With a known shape this is the most powerful linear detector, so
+            % it finds a response near threshold that the omnibus tests
+            % (TFCE, power, Fsp), which do not know the shape, miss; the price
+            % is that a template carrying interference (phase-locked hum)
+            % would find that interference too, which is why Session also
+            % runs it on the baseline (TemplateBaselineP).
+            %
+            % With template EMPTY there is no louder level: the condition is
+            % CROSS-FITTED instead -- the sweeps split alternately within each
+            % group, the template made from one half and tested on the other,
+            % both ways, at delay 0, the two Z combined as (Z1 + Z2)/sqrt(2)
+            % against the same combination of their nulls. The halves are
+            % disjoint, so this is still not circular.
+            %
+            % Too few distinct sign patterns (MinSignPatterns, as powerTest)
+            % or no noise at all gives NaN.
+            %
+            %   X              [nT x N] sweeps
+            %   pol            1 x N +1/-1
+            %   strata         1 x N file index ([] = one file)
+            %   rows           nT x 1 logical, the window tested ([] = all)
+            %   template       nT x 1 waveform on X's time base ([] = cross-fit)
+            %   maxLagSamples  largest delay of the template tried (default 0)
+            %   B              number of permutations (default 1000)
+            %   stream         RandStream ([] = threefry seeded 1)
+            %   dtMs           sample interval, ms (default 1)
+            %   Z      (returned) the largest standardized projection (NaN when
+            %          undefined)
+            %   p      (returned) permutation p, (1 + #(Z* >= Z))/(B + 1)
+            %   lagMs  (returned) the delay of the template at Z, ms (0 when
+            %          cross-fitted)
+            arguments
+                X double
+                pol double
+                strata double = []
+                rows = []
+                template double = []
+                maxLagSamples (1,1) double {mustBeInteger,mustBeNonnegative} = 0
+                B (1,1) double {mustBeInteger,mustBeNonnegative} = 1000
+                stream = []
+                dtMs (1,1) double {mustBePositive} = 1
+            end
+            N = size(X,2);
+            [pol,strata] = mabr.analysis.SingleTrial.labels(pol,strata,N);
+            rows = mabr.analysis.SingleTrial.useRows(X,rows);
+            Z = NaN; p = NaN; lagMs = NaN;
+            if B < 2 || nnz(rows) < 3 || N < 4, return; end
+            stream = mabr.analysis.SingleTrial.streamOrDefault(stream);
+            idx = find(rows);
+
+            if isempty(template)
+                % ---- Cross-fit: template from one half, test on the other.
+                G = mabr.analysis.SingleTrial.groupInfo(pol,strata);
+                half = false(1,N);
+                for g = 1:G.nG
+                    k = find(G.gid == g);
+                    half(k(1:2:end)) = true;
+                end
+                zs = 0;  zn = zeros(B,1);
+                for h = [true false]
+                    a = half == h;  b = ~a;
+                    if nnz(a) < 2 || nnz(b) < 2, return; end
+                    ta = mabr.analysis.Stats.balancedMean(X(:,a),pol(a),strata(a));
+                    [Tm,~] = mabr.analysis.SingleTrial.shiftedTemplates(ta,idx,0);
+                    if isempty(Tm), return; end
+                    [z,~,~,Zn] = mabr.analysis.SingleTrial.projectionTest( ...
+                        X(idx,b),pol(b),strata(b),Tm,B,stream);
+                    if ~isfinite(z), return; end
+                    zs = zs + z;  zn = zn + Zn;
+                end
+                Z = zs/sqrt(2);
+                p = (1 + sum(zn/sqrt(2) >= Z))/(B + 1);
+                lagMs = 0;
+                return
+            end
+
+            template = double(template(:));
+            if numel(template) ~= size(X,1)
+                error('mabr:analysis:SingleTrial:templateSize', ...
+                    'template has %d samples and X %d rows.',numel(template),size(X,1));
+            end
+            [Tm,lags] = mabr.analysis.SingleTrial.shiftedTemplates(template,idx,maxLagSamples);
+            if isempty(Tm), return; end
+            [Z,p,k] = mabr.analysis.SingleTrial.projectionTest(X(idx,:),pol,strata,Tm,B,stream);
+            if isfinite(Z), lagMs = lags(k)*dtMs; end
         end
 
         function S = fsp(X,pol,strata,rows)
@@ -1285,6 +1399,63 @@ classdef SingleTrial
             h = floor(n/2);
             v = sum(gammaln(n + 1) - gammaln(h + 1) - gammaln(n - h + 1) + ...
                 log(2)*mod(n,2)) - log(2);
+        end
+
+        function [Tm,lags] = shiftedTemplates(template,idx,L)
+            % The template over samples idx, delayed by 0..L samples (sample
+            % i of a delay l is template(i - l); outside the trace or not
+            % finite reads 0), each column demeaned and scaled to unit norm.
+            % A column with no variation is dropped. Tm (returned):
+            % [numel(idx) x nLag]; lags (returned): the delay of each column.
+            n = numel(template);
+            Tm = zeros(numel(idx),L+1);
+            keep = false(1,L+1);
+            for l = 0:L
+                j = idx(:) - l;
+                v = zeros(numel(idx),1);
+                ok = j >= 1 & j <= n;
+                v(ok) = template(j(ok));
+                v(~isfinite(v)) = 0;
+                v = v - mean(v);
+                nv = norm(v);
+                if nv > 0
+                    Tm(:,l+1) = v/nv;
+                    keep(l+1) = true;
+                end
+            end
+            lags = find(keep) - 1;
+            Tm = Tm(:,keep);
+        end
+
+        function [z,p,k,Zn] = projectionTest(Xr,pol,strata,Tm,B,stream)
+            % templateTest's core: Xr [nR x N] sweeps over the window, Tm
+            % [nR x nLag] unit templates. z (returned): the largest
+            % standardized projection of the balanced mean, k its column;
+            % Zn (returned): B x 1 null of the same maximum; p: one-sided
+            % permutation p. NaN (Zn empty) when the groups are too small
+            % for a sign-flip null or the sweeps do not vary.
+            z = NaN; p = NaN; k = NaN; Zn = zeros(0,1);
+            G = mabr.analysis.SingleTrial.groupInfo(pol,strata);
+            if size(Xr,1) < 2 || G.N - G.nG < 1, return; end
+            if mabr.analysis.SingleTrial.logSignPatterns(G) < ...
+                    log(mabr.analysis.SingleTrial.MinSignPatterns)
+                return
+            end
+            obs = Tm.'*(Xr*G.w);                                          % nLag x 1
+            Rw  = mabr.analysis.SingleTrial.residuals(Xr,G).*((G.w.*G.oddScale).');
+            Tn  = zeros(size(Tm,2),B);
+            done = 0;
+            while done < B
+                nb = min(mabr.analysis.SingleTrial.BlockSize, B - done);
+                S  = mabr.analysis.SingleTrial.balancedSigns(G,nb,stream);
+                Tn(:,done+(1:nb)) = Tm.'*(Rw*S);
+                done = done + nb;
+            end
+            sd = std(Tn,0,2);
+            if ~all(isfinite(sd) & sd > 0), return; end
+            [z,k] = max(obs./sd);
+            Zn = max(Tn./sd,[],1).';
+            p = (1 + sum(Zn >= z))/(B + 1);
         end
 
         function q = alternatingReference(X,pol)

@@ -169,16 +169,17 @@ classdef Settings
         % quieter level's response may be later than the louder one's.
         % suthakar-liberman takes one lag for the whole window (0 is the
         % paper's); xcorr-dtw a lag in [0 MaxLag] that changes along the
-        % response.
+        % response; template-descending the largest delay of its template
+        % (the louder level's mean) the matched filter tries.
         MaxLag (1,1) double {mustBeNonnegative,mustBeFinite} = 0.3
 
         % ---- thresholds --------------------------------------------------
         % Named method (SeriesThreshold.methods() Ids). A retired Id
         % (SeriesThreshold.RetiredIds, the last ones listed) is accepted and
         % stored as the Id it became (set.ThresholdMethod).
-        ThresholdMethod (1,1) string {mustBeMember(ThresholdMethod,["perm-glm","perm-descending","power-descending","fsp-descending","presto","suthakar-liberman","xcorr-dtw","custom","xcorr"])} = "perm-glm"
+        ThresholdMethod (1,1) string {mustBeMember(ThresholdMethod,["perm-glm","perm-descending","power-descending","fsp-descending","presto","suthakar-liberman","xcorr-dtw","template-descending","custom","xcorr"])} = "perm-glm"
         % Custom method: metric, model and criterion mode.
-        ThresholdMetric (1,1) string {mustBeMember(ThresholdMetric,["detection","power","fsp","splithalf","xcorr","dtw","snr","strength"])} = "detection"
+        ThresholdMetric (1,1) string {mustBeMember(ThresholdMetric,["detection","power","fsp","template","splithalf","xcorr","dtw","snr","strength"])} = "detection"
         ThresholdModel (1,1) string {mustBeMember(ThresholdModel,["descending","glm","presto","isotonic","sigmoid","minimum"])} = "glm"
         CriterionMode (1,1) string {mustBeMember(CriterionMode,["p","probability","absolute","fraction"])} = "probability"
         % Custom method's criterion; NaN = the criterion mode's default.
