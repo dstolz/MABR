@@ -38,23 +38,20 @@ classdef SettingsDialog < handle
 %   corners, and holds the latency reference: the sound conduction delay
 %   (None | Delay (ms) | Speaker distance (cm) at a speed of sound, with a
 %   live readout such as "= 0.29 ms"; the fields a mode does not read are
-%   greyed) and the system TimeOffset, beside the onset bias of the open
-%   session's files -- (1 - 1/df)/Fs of the ADC, about +0.078 ms at 192/12
-%   kHz, the amount SweepOnsets' rounding puts time zero early -- with a
-%   [Use it] button that copies it into TimeOffset.
+%   greyed) and the system TimeOffset.
 %
 %   The dialog follows its Model while it is open: settings changed
 %   elsewhere (a profile from the menu, another root opened) become what
 %   Apply is measured against, and are shown when no edit is pending -- an
-%   edit pending is never overwritten; a session opened brings its onset
-%   bias, rate and parameters. Tabs are built the first time they are shown
+%   edit pending is never overwritten; a session opened brings its
+%   rate and parameters. Tabs are built the first time they are shown
 %   (showTab, or a click), since most visits touch one.
 %
 %   Options (name-value): Visible "on"|"off"; Tab "Signal"|"Artifacts"|
 %   "Detection"|"Thresholds"|"Peaks"|"Profiles" (the tab shown first);
 %   Title (the window name, e.g. "Project settings — <root>"); Model (a
-%   mabr.ui.analysis.Model: the open session's parameters, sample rate and
-%   onset bias, and the busy state; when it is not given, the Model the
+%   mabr.ui.analysis.Model: the open session's parameters, sample rate,
+%   and the busy state; when it is not given, the Model the
 %   applyFcn closes over -- the analysis app's -- is used if there is one);
 %   PickFileFcn (path = fcn(filter,title,mode,default), "" = cancelled; [] =
 %   the Model's, else uigetfile/uiputfile) for the profile Load... and
@@ -64,8 +61,8 @@ classdef SettingsDialog < handle
 %   AnalysisSettingsNumPermutations), <Field>Start / <Field>End for windows
 %   (AnalysisSettingsWindowStart), AnalysisSettingsHighPassOn/Stop/Pass,
 %   AnalysisSettingsLowPassOn/Pass/Stop, AnalysisSettingsSplitHalfWindowAuto,
-%   AnalysisSettingsWaves (+ WaveAdd, WaveRemove), AnalysisSettingsOnsetBias
-%   (+ UseOnsetBias), AnalysisSettingsConductionReadout, AnalysisSettingsFilterAxes
+%   AnalysisSettingsWaves (+ WaveAdd, WaveRemove),
+%   AnalysisSettingsConductionReadout, AnalysisSettingsFilterAxes
 %   (+ FilterCorners), the Profiles tab's AnalysisSettingsProfileList (+
 %   ProfileUse, Matches, Describe), and AnalysisSettingsApply, ...OK,
 %   ...Cancel, ...Defaults, ...Load, ...SaveAs, ...Problems, ...Changes.
@@ -94,7 +91,6 @@ classdef SettingsDialog < handle
         Done (1,1) logical = false     % ok() or cancel() has happened
         LastReport (1,1) string = ""   % what the last Apply reported
         ApplyCount (1,1) double = 0    % how many times the applyFcn ran
-        OnsetBias (1,:) double = []    % ms, one per sample-rate pair of the open session's files
         SampleRate (1,1) double = 12000   % Hz the filter response is drawn at
     end
 
@@ -170,7 +166,7 @@ classdef SettingsDialog < handle
                 % changed elsewhere (a profile from the menu, another root):
                 % the dialog measures its edits against them, and shows them
                 % when it holds no edit of its own. Another session: its
-                % onset bias and parameters.
+                % rate and parameters.
                 try
                     obj.Listeners = [ ...
                         event.listener(obj.Model,'BusyChanged',@(~,~) obj.refreshStatus()), ...
@@ -181,6 +177,9 @@ classdef SettingsDialog < handle
             end
             obj.refreshStatus();
             f.Visible = char(opts.Visible);
+            % Above every window until closed, and not modal: the window
+            % that opened it stays usable.
+            f.WindowStyle = 'alwaysontop';
         end
 
         function delete(obj)
@@ -396,27 +395,6 @@ classdef SettingsDialog < handle
                     s = strjoin(parts," ");
             end
         end
-
-        function b = onsetBiasOf(fsADC,fsDAC,dataVersion)
-            % The onset bias of a file, ms: (1 - 1/df)/fsADC with df =
-            % round(fsDAC/fsADC) -- SweepOnsets = round(iRaw/df) put time
-            % zero that many ADC samples early, so latencies read long by it
-            % (0.078125 ms at 192 kHz / 12 kHz). NaN when a rate is unknown.
-            %
-            % Files written at mabr.Config.DataVersion '26B' or later carry
-            % onsets on the resampled grid exactly (1 + round((iRaw-1)/df))
-            % and have no such bias: 0 for those, so the "Use it" button
-            % cannot add a correction they do not need.
-            b = NaN;
-            if nargin >= 3 && strlength(string(dataVersion)) > 0 && string(dataVersion) >= "26B"
-                b = 0;
-                return
-            end
-            if ~(isfinite(fsADC) && fsADC > 0 && isfinite(fsDAC) && fsDAC > 0), return; end
-            df = round(fsDAC/fsADC);
-            if df < 1, return; end
-            b = 1000*(1 - 1/df)/fsADC;
-        end
     end
 
     % =====================================================================
@@ -529,7 +507,7 @@ classdef SettingsDialog < handle
         function buildSignal(obj,tab)
             outer = uigridlayout(tab,[1 2],'Padding',[0 0 0 0],'ColumnSpacing',0);
             outer.ColumnWidth = {'1.45x','1x'};
-            g = obj.fieldGrid(outer,17);
+            g = obj.fieldGrid(outer,16);
             g.ColumnWidth = {176,70,70,'1x'};
             obj.pairRow(g,1,"Sweep window (ms)","Window", ...
                 "The sweep cut out around each onset, ms re stimulus onset (start, end).");
@@ -581,18 +559,7 @@ classdef SettingsDialog < handle
             obj.Ctrl.SpeedOfSound = obj.numRow(g,15,"Speed of sound (m/s)","SpeedOfSound", ...
                 "Speed of sound, m/s (mode Speaker distance): 343 m/s is dry air at 20 °C.");
             obj.numRow(g,16,"System time offset (ms)","TimeOffset", ...
-                "A further fixed offset of the recording system, ms (e.g. the onset rounding bias below), added to the conduction delay.");
-            bl = uilabel(g,'Text','','Tag','AnalysisSettingsOnsetBias', ...
-                'FontColor',mabr.ui.analysis.Style.Muted, ...
-                'Tooltip',['In files written before data version 26B (October 2026) SweepOnsets were ' ...
-                'rounded (1 - 1/df) ADC samples early, so their latencies read long by this much; ' ...
-                'later files have no such bias and read 0 here.']);
-            bl.Layout.Row = 17; bl.Layout.Column = [1 3];
-            ub = uibutton(g,'Text','Use it','Tag','AnalysisSettingsUseOnsetBias', ...
-                'Tooltip','Copy the onset bias into the system time offset.', ...
-                'ButtonPushedFcn',@(~,~) obj.useOnsetBias());
-            ub.Layout.Row = 17; ub.Layout.Column = 4;
-            obj.Ctrl.OnsetBias = bl;  obj.Ctrl.UseOnsetBias = ub;
+                "A further fixed offset of the recording system, ms, added to the conduction delay. Files written before data version 26B read long by 0.078 ms at 192/12 kHz.");
 
             % ---- the filter, and its response -------------------------------
             r = uigridlayout(outer,[6 4]);
@@ -657,7 +624,39 @@ classdef SettingsDialog < handle
         end
 
         function buildDetection(obj,tab)
-            g = obj.fieldGrid(tab,12);
+            outer = uigridlayout(tab,[1 2],'Padding',[0 0 0 0],'ColumnSpacing',0);
+            outer.ColumnWidth = {500,'1x'};
+            g = obj.fieldGrid(outer,12);
+            g.ColumnWidth = {190,64,64,'1x'};
+
+            % ---- what the Statistic dropdown's choices are --------------
+            side = uigridlayout(outer,[1 1],'Padding',[0 10 10 10]);
+            box = uipanel(side,'Title','Available statistics','FontWeight','bold');
+            bg = uigridlayout(box,[1 1],'RowHeight',{'fit'},'Padding',[8 8 8 8]);
+            try
+                bg.Scrollable = 'on';
+            catch
+            end
+            uilabel(bg,'Tag','AnalysisSettingsStatisticHelp','WordWrap','on', ...
+                'VerticalAlignment','top','FontColor',mabr.ui.analysis.Style.Ink, ...
+                'Text',{ ...
+                ['Each statistic is taken over the response window and compared with ' ...
+                 'its value after the signs of the sweeps are flipped at random, once per ' ...
+                 'permutation (B). p = (1 + flips reaching the observed value) / (B + 1). ' ...
+                 'A response is detected when p < α.'], ...
+                '', ...
+                ['TFCE (threshold-free cluster enhancement): each sample''s t is weighted by ' ...
+                 'how far the stretch around it extends, summed over every height, and ' ...
+                 'the largest result is tested. No cluster threshold; responds to both ' ...
+                 'sharp peaks and broad waves. Usually the most sensitive on ABR.'], ...
+                '', ...
+                ['Cluster mass: neighbouring samples of one sign with |t| above the ' ...
+                 'two-sided critical value at α form a cluster; the largest summed |t| is ' ...
+                 'tested. Favours sustained deflections.'], ...
+                '', ...
+                ['t-max: the single largest |t|. Favours sharp peaks; the strictest, ' ...
+                 'with no free parameter.']});
+
             obj.header(g,1,"Detection (permutation test)");
             obj.dropRow(g,2,"Statistic","DetectMethod",["TFCE","Cluster mass","t-max"], ...
                 ["tfce","clusterMass","tmax"],"The sign-flip permutation statistic a condition is judged by.");
@@ -1200,14 +1199,6 @@ classdef SettingsDialog < handle
             obj.runSetter("Waves");
         end
 
-        function useOnsetBias(obj)
-            b = obj.OnsetBias(isfinite(obj.OnsetBias));
-            if isempty(b), return; end
-            v = mode(round(b,9));
-            obj.assign("TimeOffset",v);
-            obj.runSetter("TimeOffset");
-        end
-
         function useProfile(obj,name)
             try
                 obj.write(mabr.analysis.Settings.profile(name));
@@ -1342,24 +1333,6 @@ classdef SettingsDialog < handle
             end
             obj.put('delayTxt',obj.Ctrl.DelayReadout,'Text',char(txt));
             obj.put('delayTip',obj.Ctrl.DelayReadout,'Tooltip',char(tip));
-
-            b = obj.OnsetBias(isfinite(obj.OnsetBias));
-            if isempty(b)
-                if isempty(obj.Model) || isempty(obj.Model.Session)
-                    t = "Onset bias: open a session to compute it from its files.";
-                else
-                    t = "Onset bias: these files do not record the stimulus rate.";
-                end
-                use = false;
-            elseif isscalar(unique(round(b,9)))
-                t = sprintf('Onset bias of this session''s files: %+.3f ms',b(1));
-                use = true;
-            else
-                t = sprintf('Onset bias of this session''s files: %+.3f to %+.3f ms',min(b),max(b));
-                use = true;
-            end
-            obj.put('biasTxt',obj.Ctrl.OnsetBias,'Text',char(t));
-            obj.put('biasUse',obj.Ctrl.UseOnsetBias,'Enable',matlab.lang.OnOffSwitchState(use));
         end
 
         function syncMethod(obj)
@@ -1514,9 +1487,8 @@ classdef SettingsDialog < handle
 
         % ---- the session the dialog was opened over -----------------------
         function readSession(obj)
-            % The open session's sample rate, parameters and onset bias
+            % The open session's sample rate and parameters
             % (none without a session; the sample rate keeps its last value).
-            obj.OnsetBias = zeros(1,0);
             obj.Params = strings(1,0);
             m = obj.Model;
             if isempty(m), return; end
@@ -1536,7 +1508,6 @@ classdef SettingsDialog < handle
                 obj.Params = pn(~ismember(pn,["Stimulus","AcqMode"]));
             catch
             end
-            obj.OnsetBias = mabr.ui.analysis.SettingsDialog.sessionOnsetBias(S);
         end
 
         function onModelSettings(obj)
@@ -1566,8 +1537,8 @@ classdef SettingsDialog < handle
         end
 
         function onModelSession(obj)
-            % SessionChanged: the onset bias, rate and parameters of the
-            % session now open.
+            % SessionChanged: the rate and parameters of the session now
+            % open.
             if ~obj.isopen(), return; end
             obj.readSession();
             if obj.TabBuilt.Signal
@@ -1616,14 +1587,23 @@ classdef SettingsDialog < handle
             f = "";
             if ~isempty(obj.PickFileFcn)
                 f = string(obj.PickFileFcn(filter,title,mode,default));
-            elseif mode == "save"
-                [fn,pn] = uiputfile(char(filter),char(title),char(default));
-                if ~isequal(fn,0), f = string(fullfile(pn,fn)); end
             else
-                [fn,pn] = uigetfile(char(filter),char(title));
+                % A topmost dialog can cover the system's file window, so it
+                % steps down while that is up.
+                obj.Figure.WindowStyle = 'normal';
+                onTop = onCleanup(@() obj.stayOnTop());
+                if mode == "save"
+                    [fn,pn] = uiputfile(char(filter),char(title),char(default));
+                else
+                    [fn,pn] = uigetfile(char(filter),char(title));
+                end
                 if ~isequal(fn,0), f = string(fullfile(pn,fn)); end
             end
             if isempty(f) || ismissing(f), f = ""; end
+        end
+
+        function stayOnTop(obj)
+            if obj.isopen(), obj.Figure.WindowStyle = 'alwaysontop'; end
         end
 
         function onKey(obj,e)
@@ -1675,33 +1655,6 @@ classdef SettingsDialog < handle
                 end
             catch
                 m = [];
-            end
-        end
-
-        function b = sessionOnsetBias(S)
-            % The onset bias of each distinct ADC rate among the session's
-            % included files, ms: one file per rate is read for the rate its
-            % stimulus was played at (the files are not otherwise opened).
-            b = zeros(1,0);
-            try
-                F = S.Files;
-                if isempty(F) || height(F) == 0, return; end
-                use = true(height(F),1);
-                if ismember('Include',F.Properties.VariableNames), use = logical(F.Include); end
-                F = F(use,:);
-                [~,first] = unique(double(F.SampleRate),'stable');
-                for r = reshape(first,1,[])
-                    p = fullfile(string(F.folder(r)),string(F.fileName(r)));
-                    if ~isfile(p), continue; end
-                    rec = mabr.analysis.AbrFile.read(p,'ReadTrace',false);
-                    dv = "";
-                    if isfield(rec,'DataVersion'), dv = rec.DataVersion; end
-                    v = mabr.ui.analysis.SettingsDialog.onsetBiasOf(rec.SampleRate,rec.DACSampleRate,dv);
-                    if isfinite(v), b(end+1) = v; end %#ok<AGROW>
-                    if numel(b) >= 4, break; end
-                end
-            catch me
-                mabr.log.vprintf(2,'SettingsDialog: onset bias not read (%s).',me.message);
             end
         end
 

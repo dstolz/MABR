@@ -1781,6 +1781,13 @@ classdef App < handle
             app.NotesView = mabr.ui.Notes.toolbarButton(app.Toolbar,app.Notes, ...
                 'Name','Session');
 
+            % The offline analysis window, on saved files: File > Offline
+            % Analysis… by one press. Never disabled -- it asks for itself
+            % before any step that would stall a running schedule.
+            app.toolButton('study', ...
+                'Offline analysis — thresholds and peaks from saved .abr files', ...
+                @() app.onOfflineAnalysis(),true);
+
             % Window management, grouped together after the viewers: one
             % button gathers the windows up, the other pins this one down.
             % Never disabled, for the same reason the notebook is not --

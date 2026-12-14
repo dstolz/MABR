@@ -19,7 +19,7 @@ That line is the hint on the Start panel, and it is the order this page follows.
 
 `MABRAnalysis` sets up the path the way `MABR` does, points the logger at this installation, and opens the window. Only one analysis window exists at a time. A second call brings the open window forward, and opens the folder in it if you name one.
 
-From MABR itself, use **File ▸ Offline Analysis…**. It opens the same window, or brings it forward. The two windows are neighbours, not parent and child:
+From MABR itself, use **File ▸ Offline Analysis…** or the audiogram button on its toolbar. It opens the same window, or brings it forward. The two windows are neighbours, not parent and child:
 
 - Closing MABR leaves the analysis window open.
 - **Arrange windows** in MABR brings the analysis window forward but does not tile it.
@@ -404,6 +404,8 @@ The **Peaks** sub-tab shows a matrix of latency, P–N amplitude or baseline–p
 
 One condition's single sweeps, looked at one by one. Single sweeps exist only in raw data. A session opened from its results offers **Load raw data** first.
 
+The top of the tab names what you are looking at: the **Series** dropdown lists every stimulus series of the session, and beside it the series and level on show are written in large type. Picking another series keeps the level nearest the current one. The level still follows the selection made anywhere else in the app (the arrow keys, the Grid, the Series stack).
+
 - **(a) Image**: time across, one row per sweep, in acquisition order or sorted by a feature. An artifact shows as a stripe. Red ticks mark rejected sweeps, grey lines mark file boundaries, and a mark shows where a rig note was written.
 - **(b) Mean**: the balanced mean with an SEM or 95% bootstrap band, and the **± reference** in grey. The ± reference is the same sweeps with balanced signs, so the response cancels and what is left is the noise the mean still holds.
 - **(c) Feature**: one quality number per sweep against sweep order, time or block. The feature is RMS, peak-to-peak, max |x|, or template amplitude/r. Rejected sweeps are red, with a running median, the *Reject above* line and the selection. The template amplitude (each sweep's projection on the average of the others, scaled to a mean of 1) is empty for every sweep of a condition whose average holds no clear response, since scaling by noise gives meaningless numbers; use the template r there.
@@ -602,7 +604,7 @@ A delay set while a session was closed makes it open out of date from *peaks*. A
 
 ## Settings, profiles and staleness
 
-**Settings ▸ Analysis Settings…** edits every setting of the project, on six tabs:
+**Settings ▸ Analysis Settings…** edits every setting of the project. There is one such window: asking again brings it forward with its edits kept. It stays on top of other windows until you close it, and the analysis window stays usable meanwhile. It has six tabs:
 
 | Tab | What it covers |
 |---|---|

@@ -441,6 +441,9 @@ classdef AnalysisApp < handle
                 case "settings"
                     ttl = "Project settings";
                     if ~isempty(m.Catalog), ttl = ttl + " — " + string(m.Catalog.Root); end
+                    % one window: an open one is raised, its pending edits kept
+                    d = app.raiseSettings(ttl,varargin);
+                    if ~isempty(d), return; end
                     cls = "SettingsDialog";
                     args = [{m.Settings,@(s) app.applySettingsFromDialog(s)},vis,{'Title',ttl},varargin];
                 case "export"
@@ -2032,6 +2035,25 @@ classdef AnalysisApp < handle
             if f == "", return; end
             f = m.Settings.save(f);
             app.setStatus("Settings saved to " + f,0);
+        end
+
+        function d = raiseSettings(app,ttl,args)
+            % The settings dialog already open, brought forward (retitled for
+            % the root now open, and on the Tab asked for), or [] when there
+            % is none.
+            d = [];
+            for k = 1:numel(app.Dialogs)
+                w = app.Dialogs{k};
+                if isa(w,'mabr.ui.analysis.SettingsDialog') && isvalid(w) && w.isopen()
+                    w.Figure.Name = char(ttl);
+                    for n = 1:2:numel(args)-1
+                        if strcmpi(string(args{n}),"Tab"), w.showTab(args{n+1}); end
+                    end
+                    if strcmp(w.Figure.Visible,'on'), figure(w.Figure); end
+                    d = w;
+                    return
+                end
+            end
         end
 
         function txt = applySettingsFromDialog(app,s)

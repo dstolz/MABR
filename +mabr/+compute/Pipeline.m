@@ -444,8 +444,7 @@ classdef Pipeline < handle
             % -- 78 us at 192/12 kHz -- so every saved sweep began before its
             % stimulus and every offline latency read long by that much (the
             % analysis settings carry a "System time offset" for files written
-            % under the old rule; see mabr.ui.analysis.SettingsDialog.onsetBiasOf,
-            % which keys on the file's DataVersion).
+            % under the old rule, which the file's DataVersion tells apart).
             onsets   = max(1,1 + round((onsetsRaw(:) - 1)./df));
             sweepLen = max(1,round(adcFs*diff(obj.FileWindow)));
 

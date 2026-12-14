@@ -341,7 +341,7 @@ A = S.ABR_Data;
 if isfield(A,'SoftwareVersion'), rec.Era = "E1+"; else, rec.Era = "E0"; end
 % The writer's mabr.Config.DataVersion, so a reader can tell eras whose fields
 % mean different things apart ('26B': SweepOnsets on the resampled grid exactly;
-% see mabr.ui.analysis.SettingsDialog.onsetBiasOf). "" when the file has none.
+% earlier ones are (1 - 1/df) ADC samples early). "" when the file has none.
 if isfield(A,'DataVersion') && (ischar(A.DataVersion) || isstring(A.DataVersion))
     rec.DataVersion = string(A.DataVersion);
 end

@@ -81,8 +81,7 @@ classdef Config
         % changes, so a reader can tell the eras apart: '26B' is the first
         % whose ADC.SweepOnsets sit on the resampled grid exactly (before it
         % they were (1 - 1/df) of a sample early; see
-        % mabr.compute.Pipeline.finalize and
-        % mabr.ui.analysis.SettingsDialog.onsetBiasOf). Readers otherwise key
+        % mabr.compute.Pipeline.finalize). Readers otherwise key
         % on field presence, so adding a field needs no bump.
         DataVersion     = '26B';
         Author          = 'Daniel Stolzberg';

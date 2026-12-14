@@ -38,7 +38,7 @@ function verify_offline_dialogs()
 %        number column has none to set.
 %     G  Through mabr.ui.AnalysisApp.openDialog: each dialog opens with the
 %        arguments the app passes, the settings dialog finds the app's Model
-%        (the open session's onset bias, its parameters, the app's
+%        (the open session's parameters, the app's
 %        setSettings report), follows the project's settings changed
 %        elsewhere without overwriting an edit pending, and follows the
 %        session opened; deleting the app closes them all.
@@ -88,7 +88,7 @@ assert(d.isopen() && ~isOn(fig,'Visible') && strcmp(fig.Name,'Project settings �
 assert(isequaln(d.read().toStruct(),F.Settings.toStruct()),'read() is not the settings the dialog opened with.');
 for t = ["AnalysisSettingsApply","AnalysisSettingsOK","AnalysisSettingsCancel","AnalysisSettingsDefaults", ...
         "AnalysisSettingsProblems","AnalysisSettingsWindowStart","AnalysisSettingsWindowEnd", ...
-        "AnalysisSettingsConductionDelayMode","AnalysisSettingsTimeOffset","AnalysisSettingsOnsetBias"]
+        "AnalysisSettingsConductionDelayMode","AnalysisSettingsTimeOffset"]
     tag(fig,t);
 end
 okb = tag(fig,'AnalysisSettingsOK');  apb = tag(fig,'AnalysisSettingsApply');
@@ -218,9 +218,6 @@ assert(isOn(okb) && string(ro.Text) == "re onset", ...
     'A bad number in a greyed field blocked OK (mode None reads none of them).');
 setv(md,'delay');  setv(cd_,0.3);
 assert(string(ro.Text) == "= 0.30 ms" && abs(d.read().latencyOffset() - 0.3) < 1e-12,'The delay readout.');
-bias = tag(fig,'AnalysisSettingsOnsetBias');
-assert(contains(string(bias.Text),"open a session") && ~isOn(tag(fig,'AnalysisSettingsUseOnsetBias')), ...
-    'With no session open the onset bias should say so: "%s".',string(bias.Text));
 fprintf('  PASS Part A2: the conduction delay row: fields per mode, live readout (= 0.29 ms), problems disable OK only under the mode that reads them\n');
 
 % OK and Apply are disabled while the Model is busy -- and so are the
@@ -590,19 +587,10 @@ d = app.openDialog("settings");
 assert(isa(d,'mabr.ui.analysis.SettingsDialog') && d.Model == am,'The app''s settings dialog did not find its Model.');
 fig = d.Figure;
 assert(startsWith(string(fig.Name),"Project settings — "),'The settings dialog title.');
-% Files written at DataVersion 26B or later (SyntheticABR stamps the current
-% one) put their onsets on the resampled grid exactly and have no bias: the
-% readout says 0 and "Use it" fills 0. The pre-26B rule (0.078125 ms at
-% 192/12 kHz, also for a file carrying no version) is checked on the
-% arithmetic itself.
-bias = string(tag(fig,'AnalysisSettingsOnsetBias').Text);
-assert(contains(bias,"+0.000 ms"),'The onset bias of the session''s files: "%s".',bias);
-press(tag(fig,'AnalysisSettingsUseOnsetBias'));
-assert(abs(d.read().TimeOffset) < 1e-12,'Use it did not fill the (zero) time offset.');
-ob = @mabr.ui.analysis.SettingsDialog.onsetBiasOf;
-assert(abs(ob(12000,192000,"22A") - 0.078125) < 1e-12 && ob(12000,192000,"26B") == 0 && ...
-       ob(12000,192000,"") == 0.078125 && abs(ob(12000,192000) - 0.078125) < 1e-12 && isnan(ob(NaN,192000)), ...
-    'onsetBiasOf: 0.078125 ms before 26B (or unversioned), 0 from 26B on, NaN with no rate.');
+assert(strcmp(char(fig.WindowStyle),'alwaysontop'),'The settings dialog is not kept on top (%s).',char(fig.WindowStyle));
+d2 = app.openDialog("settings");
+assert(d2 == d && numel(findall(groot,'Type','figure','Tag','MABR_OFFLINE_SETTINGS')) == 1, ...
+    'A second request opened a second settings dialog.');
 d.showTab("Thresholds");
 lp = tag(fig,'AnalysisSettingsLevelParam');
 assert(any(strcmp(lp.Items,'Level')) && any(strcmp(lp.Items,'Frequency')),'Level parameter: the session''s parameters.');
@@ -627,13 +615,6 @@ assert(npf.Value == 140 && d.read().NumPermutations == 140 && d.read().Alpha == 
     contains(string(tag(fig,'AnalysisSettingsChanges').Text),"Permutations") && ...
     ~contains(string(tag(fig,'AnalysisSettingsChanges').Text),"NumPermutations"), ...
     'A change made elsewhere overwrote the edit pending in the dialog.');
-% another session: its onset bias
-am.closeSession();
-assert(contains(string(tag(fig,'AnalysisSettingsOnsetBias').Text),"open a session"), ...
-    'The onset bias did not follow the session closing.');
-am.openSession(F.Keys(1));
-assert(contains(string(tag(fig,'AnalysisSettingsOnsetBias').Text),"+0.000 ms"), ...
-    'The onset bias did not follow the session opening.');
 dlg = {d, app.openDialog("export"), app.openDialog("batch"), app.openDialog("review"), app.openDialog("levels")};
 cls = ["SettingsDialog","ExportDialog","BatchDialog","ReviewDialog","LevelsDialog"];
 for k = 1:numel(dlg)
@@ -657,7 +638,7 @@ dlg{end+1} = rr;
 figs = cellfun(@(x) x.Figure,dlg,'UniformOutput',false);
 delete(app);
 assert(all(cellfun(@(f) ~isvalid(f),figs)),'Deleting the app left a dialog open.');
-fprintf('  PASS Part G: AnalysisApp.openDialog opens every dialog; the settings dialog uses the app''s Model (onset bias +0.078 ms, Use it, parameters, setSettings report, settings changed elsewhere, the session opened); Export… carries the selection; Last Batch Report retries with the batch''s settings; deleting the app closes them\n');
+fprintf('  PASS Part G: AnalysisApp.openDialog opens every dialog; the settings dialog uses the app''s Model (parameters, setSettings report, settings changed elsewhere, the session opened); Export… carries the selection; Last Batch Report retries with the batch''s settings; deleting the app closes them\n');
 
 % ---- nothing left behind ------------------------------------------------
 left = findall(groot,'Type','figure');

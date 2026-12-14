@@ -173,7 +173,22 @@ assert(~isempty(i) && isfinite(P.PeakLatency(i)),'No wave I pick at 80 dB to rea
 w = "I " + St.formatMs(P.PeakLatency(i),2) + " " + St.formatUV(P.AmpPT(i),2);
 assert(contains(h,w),'The header does not read out wave I as "%s": %s',w,h);
 assert(~isempty(v.Trial),'No trial data.');
-fprintf('  PASS Part B: header "%s"\n',h);
+% the title names what is shown, and the dropdown switches series at the same level
+dd = tagged(app,'AnalysisTrialsSeries');
+ttl = tagged(app,'AnalysisTrialsTitle');
+keys = m.seriesKeys();
+sk0 = m.Selection.SeriesKey;
+assert(isequal(string(dd.ItemsData(:)),keys) && string(dd.Value) == sk0,'The Series dropdown does not list the series.');
+assert(contains(string(ttl.Text),"Tone 4 kHz") && contains(string(ttl.Text),"80 dB"),'The title: %s',ttl.Text);
+sk1 = keys(find(keys ~= sk0,1));
+assert(~isempty(sk1),'The fixture session has one series only.');
+setCtl(dd,char(sk1));
+assert(m.Selection.SeriesKey == sk1 && m.Selection.Level == 80 && v.Trial.Key == m.Selection.ConditionKey, ...
+    'Picking a series did not show it at the same level.');
+assert(contains(string(ttl.Text),m.seriesLabel(sk1)),'The title did not follow: %s',ttl.Text);
+setCtl(dd,char(sk0));
+assert(v.Trial.Key == ck && contains(string(ttl.Text),"Tone 4 kHz"),'Picking the first series again.');
+fprintf('  PASS Part B: header "%s"; the Series dropdown switches series\n',h);
 end
 
 % =========================================================================
@@ -821,7 +836,8 @@ end
 for t = ["AnalysisTrialsFeature","AnalysisTrialsXAxis","AnalysisTrialsPanelD","AnalysisTrialsBand", ...
         "AnalysisTrialsPolarity","AnalysisTrialsOrder","AnalysisTrialsIncludeRejected", ...
         "AnalysisTrialsRejectAboveValue","AnalysisTrialsRejectAbove","AnalysisTrialsRejectAboveSeries", ...
-        "AnalysisTrialsReject","AnalysisTrialsRestore","AnalysisTrialsClearManual","AnalysisTrialsLoadRaw"]
+        "AnalysisTrialsReject","AnalysisTrialsRestore","AnalysisTrialsClearManual","AnalysisTrialsLoadRaw", ...
+        "AnalysisTrialsSeries"]
     assert(strlength(string(tagged(app,t).Tooltip)) > 30,'%s has no full-sentence tooltip.',t);
 end
 % no session

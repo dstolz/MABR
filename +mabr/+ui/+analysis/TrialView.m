@@ -4,7 +4,13 @@ classdef TrialView < mabr.ui.analysis.View
 %   An average is only as good as the sweeps in it, and this tab is where
 %   they are looked at sweep by sweep -- the condition selected anywhere in
 %   the analysis app (the Grid, the Series stack, the arrow keys), drawn as
-%   four panels under one header:
+%   four panels under one header.
+%
+%   The top row names what is being analysed: the Series dropdown
+%   (AnalysisTrialsSeries -- every series of the session; picking one keeps
+%   the level nearest the current one, as the series arrows do) and, in
+%   large type beside it, the series and level on show
+%   (AnalysisTrialsTitle). The panels:
 %
 %     (a) AnalysisTrialsImage: the sweeps as an image, time across, one row
 %         per sweep (acquisition order, or sorted by the feature), coloured
@@ -165,22 +171,23 @@ classdef TrialView < mabr.ui.analysis.View
 
         function build(obj)
             St = mabr.ui.analysis.Style;
-            g = uigridlayout(obj.Parent,[4 1],'Padding',[6 4 6 2],'RowSpacing',4, ...
+            g = uigridlayout(obj.Parent,[5 1],'Padding',[6 4 6 2],'RowSpacing',4, ...
                 'BackgroundColor',St.Panel);
-            g.RowHeight = {'fit',2*26 + 4,'1x',16};
+            g.RowHeight = {26,'fit',2*26 + 4,'1x',16};
             g.Layout.Row = 1;  g.Layout.Column = 1;
             obj.Handles.Root = g;
+            obj.buildPicker(g);
             h = uilabel(g,'Text',' ','WordWrap','on','FontColor',St.Ink, ...
                 'Tag','AnalysisTrialsHeader', ...
                 'Tooltip','The selected condition: its sweep counts and the single-trial measures of the analysis.');
-            h.Layout.Row = 1;
+            h.Layout.Row = 2;
             obj.Handles.Header = h;
             obj.buildControls(g);
             obj.buildPanels(g);
             obj.buildRawPanel(g);
             hint = uilabel(g,'Text',char(mabr.ui.analysis.Commands.hint("trials")), ...
                 'FontColor',St.Muted,'FontSize',10,'Tag','AnalysisTrialsHints');
-            hint.Layout.Row = 4;
+            hint.Layout.Row = 5;
             obj.Handles.Hints = hint;
             obj.setControlLayout("wide");
             obj.syncLook();
@@ -359,6 +366,24 @@ classdef TrialView < mabr.ui.analysis.View
     % =====================================================================
     methods (Access = private)
         % ---- building ----------------------------------------------------
+        function buildPicker(obj,g)
+            % The top row: which series is shown (a dropdown) and, large,
+            % what that is -- series and level.
+            St = mabr.ui.analysis.Style;
+            row = uigridlayout(g,[1 3],'Padding',[0 0 0 0],'ColumnSpacing',8, ...
+                'BackgroundColor',St.Panel);
+            row.Layout.Row = 1;
+            row.ColumnWidth = {'fit',230,'1x'};
+            obj.rowLabel(row,'Series');
+            obj.Handles.SeriesDrop = uidropdown(row,'Items',{'—'},'ItemsData',{''},'Value','', ...
+                'Enable','off','Tag','AnalysisTrialsSeries', ...
+                'Tooltip','The stimulus series whose sweeps are shown; the level nearest the current one is kept.', ...
+                'ValueChangedFcn',obj.viewWrap(@(s,~) obj.onSeriesPicked(string(s.Value))));
+            obj.Handles.Title = uilabel(row,'Text',' ','FontSize',16,'FontWeight','bold', ...
+                'FontColor',St.Ink,'Tag','AnalysisTrialsTitle', ...
+                'Tooltip','The stimulus series and level being analysed.');
+        end
+
         function buildControls(obj,g)
             % The tab's controls as four strips -- (A) what is plotted per
             % sweep, (B) how the mean and panel (d) are drawn, (C) what is
@@ -369,7 +394,7 @@ classdef TrialView < mabr.ui.analysis.View
             St = mabr.ui.analysis.Style;
             cp = uipanel(g,'BorderType','none','BackgroundColor',St.Panel, ...
                 'AutoResizeChildren','off','Tag','AnalysisTrialsControls');
-            cp.Layout.Row = 2;
+            cp.Layout.Row = 3;
             cp.SizeChangedFcn = @(s,~) obj.onControlsResized(s);
             cg = uigridlayout(cp,[2 2],'Padding',[0 0 0 0],'RowSpacing',4,'ColumnSpacing',12, ...
                 'BackgroundColor',St.Panel);
@@ -513,14 +538,14 @@ classdef TrialView < mabr.ui.analysis.View
             end
             H.StripB.ColumnWidth = {lead,'fit',100,'fit',112,'fit',125,trail};
             H.StripD.ColumnWidth = {lead,'fit',70,'fit','fit',trail};
-            H.Root.RowHeight{2} = n*26 + (n - 1)*4;
+            H.Root.RowHeight{3} = n*26 + (n - 1)*4;
         end
 
         function buildPanels(obj,g)
             St = mabr.ui.analysis.Style;
             pg = uigridlayout(g,[2 2],'Padding',[0 0 0 0],'RowSpacing',4,'ColumnSpacing',4, ...
                 'BackgroundColor',St.Panel);
-            pg.Layout.Row = 3;
+            pg.Layout.Row = 4;
             obj.Handles.Panels = pg;
             fig = ancestor(obj.Parent,'figure');
 
@@ -738,7 +763,7 @@ classdef TrialView < mabr.ui.analysis.View
             St = mabr.ui.analysis.Style;
             rp = uipanel(g,'BorderType','none','BackgroundColor',St.Panel,'Visible','off', ...
                 'Tag','AnalysisTrialsRawPanel');
-            rp.Layout.Row = 3;
+            rp.Layout.Row = 4;
             rg = uigridlayout(rp,[4 3],'BackgroundColor',St.Panel);
             rg.RowHeight = {'1x','fit',34,'1x'};
             rg.ColumnWidth = {'1x',280,'1x'};
@@ -854,6 +879,7 @@ classdef TrialView < mabr.ui.analysis.View
             obj.syncLook();
             obj.fitControls();      % (an invisible window gets no SizeChangedFcn)
             S = m.Session;
+            obj.drawPicker(S);
             if isempty(S)
                 obj.Trial = [];
                 obj.put('raw_vis',obj.Handles.RawPanel,'Visible','off');
@@ -1884,6 +1910,55 @@ classdef TrialView < mabr.ui.analysis.View
         end
 
         % ---- header and selection ----------------------------------------
+        function drawPicker(obj,S)
+            % The Series dropdown and the large title, from the Selection.
+            m = obj.Model;
+            keys = strings(0,1);
+            ck = "";
+            if ~isempty(S)
+                keys = m.seriesKeys();
+                ck = m.Selection.ConditionKey;
+                if ck ~= "" && ~(height(S.Conditions) > 0 && any(S.Conditions.Key == ck)), ck = ""; end
+            end
+            sk = "";  ttl = ' ';
+            if ck ~= ""
+                sk = m.Selection.SeriesKey;
+                if ~any(keys == sk), sk = string(S.seriesOf(ck)); end
+                ttl = char(obj.conditionTitle(S,ck));
+            end
+            labels = arrayfun(@(k) char(m.seriesLabel(k)),keys,'UniformOutput',false).';
+            data = cellstr(keys).';
+            on = 'on';
+            if isempty(data)
+                labels = {'—'};  data = {''};  on = 'off';
+            end
+            value = char(sk);
+            if ~any(strcmp(data,value))
+                labels = [{'—'} labels];  data = [{''} data];  value = '';
+            end
+            state = {labels,data,value};
+            if ~isfield(obj.Written,'pick_items') || ~isequal(obj.Written.pick_items,state)
+                % together: a Value is checked against the items it arrives with
+                set(obj.Handles.SeriesDrop,'Items',labels,'ItemsData',data,'Value',value);
+                obj.Written.pick_items = state;
+            end
+            obj.put('pick_enable',obj.Handles.SeriesDrop,'Enable',on);
+            obj.put('pick_title',obj.Handles.Title,'Text',ttl);
+        end
+
+        function onSeriesPicked(obj,sk)
+            % The dropdown: show that series, at the level nearest this one.
+            obj.forgetWritten('pick_items');    % the control moved by itself
+            if sk == "", return; end
+            m = obj.Model;
+            level = m.Selection.Level;
+            if isnan(level)
+                m.selectSeries(sk);
+            else
+                m.selectSeries(sk,Level=level);
+            end
+        end
+
         function drawHeader(obj,S,ck)
             txt = obj.headerText(S,ck);
             obj.put('hdr_text',obj.Handles.Header,'Text',char(txt));

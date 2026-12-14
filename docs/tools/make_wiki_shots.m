@@ -2,6 +2,7 @@ function make_wiki_shots(which)
 % make_wiki_shots          - regenerate every wiki screenshot of the acquisition GUI
 % make_wiki_shots("main")  - just the main window and its dialogs
 % make_wiki_shots("views") - just the viewer windows
+% make_wiki_shots("analysis") - just the offline analysis app (MABRAnalysis)
 %
 % Writes PNGs into docs/tools/out/ (gitignored). Copy what changed into the
 % wiki clone's images/ folder; the wiki is a separate repository
@@ -44,7 +45,7 @@ function make_wiki_shots(which)
 % Daniel Stolzberg (c) 2026
 
 arguments
-    which (1,1) string {mustBeMember(which,["all" "main" "views"])} = "all"
+    which (1,1) string {mustBeMember(which,["all" "main" "views" "analysis"])} = "all"
 end
 
 pd = getenv('MATLAB_PREFDIR');
@@ -77,6 +78,7 @@ bankFile = makeBank(tmp);
 
 if any(which == ["all" "main"]),    shotsMain(out,bankFile);          end
 if any(which == ["all" "views"]),   shotsViewers(out,bankFile,cfg);   end
+if any(which == ["all" "analysis"]), shotsAnalysis(out);             end
 
 fprintf('\nWrote:\n');
 d = dir(fullfile(out,'*.png'));
@@ -449,6 +451,199 @@ try
     delete(tr2);
 catch me, fprintf('  test runner: %s\n',me.message);
 end
+end
+
+% ======================================================================
+function shotsAnalysis(out)
+% The offline analysis app over mabrtest.OfflineFixture: a synthetic study
+% (three subjects at Baseline and 2 weeks, plus a mixed tone/click session),
+% written and batch-analysed into tempdir. Nothing is written anywhere
+% else; every question the app could ask is answered by a stub.
+stubs = {'ConfirmFcn',@(msg,title,options,default) default, ...
+    'AlertFcn',@(varargin) [],'PromptFcn',@(prompt,title,default) default, ...
+    'PickFolderFcn',@(varargin) "",'PickFileFcn',@(varargin) ""};
+common = [{'Restore',false,'RememberState',false,'ProgressMode',"none", ...
+    'AutoRefresh',false} stubs];
+pos = [40 40 1500 900];
+
+% --- the start panel, before a folder is opened -------------------------
+try
+    a0 = mabr.ui.AnalysisApp("",common{:});
+    a0.Figure.Position = [40 40 1100 700];
+    settle(1.5);
+    snap(a0.Figure,fullfile(out,'analysis-start.png'));
+    delete(a0);
+catch me, fprintf('  analysis start: %s\n',me.message);
+end
+
+fprintf('  (writing and analysing the synthetic study ...)\n');
+% mabrtest.OfflineFixture's study, in a folder with a study's name (the
+% browser and the Results line show it) and its results in the ordinary
+% place, analysed with the MABR default settings so the header reads
+% "Profile: MABR default".
+F = struct();
+F.Top  = string(tempname);
+F.Root = fullfile(F.Top,"NoiseExposure_Study");
+F.ResultsFolder = "";
+F.CacheFolder = fullfile(F.Top,"cache");
+mkdir(F.Root);
+F.Cleanup = onCleanup(@() mabrtest.OfflineFixture.remove(F.Top));
+truth = mabrtest.SyntheticABR.defaults();
+mabrtest.SyntheticABR.writeStudy(F.Root,truth, ...
+    'Subjects',["SUBJ-ID-9001","SUBJ-ID-9002","SUBJ-ID-9003"],'Mixed',true);
+c = mabr.analysis.Catalog(F.Root,'CacheFolder',F.CacheFolder);
+c.scan();
+F.Keys = reshape(string(c.Sessions.Key),[],1);
+F.Mixed = F.Keys(contains(string(c.Sessions.Stimuli),"Click"));
+pj = mabr.analysis.Project.open(string(c.ResultsFolder));
+pj.ensureSessions(c);
+st = mabr.analysis.Settings();
+mabr.analysis.Batch.run(pj.batchItems(F.Keys,c),st,'SkipCurrent',false,'Project',pj);
+pj.save();
+app = mabr.ui.AnalysisApp(F.Root,'CacheFolder',F.CacheFolder,common{:});
+closer = onCleanup(@() closeApp(app)); %#ok<NASGU>
+app.Figure.Position = pos;
+m = app.Model;
+settle(1);
+
+% a two-timepoint subject's baseline: tones only, conventional
+keys = F.Keys;
+k = keys(contains(keys,"9001") & ~ismember(keys,F.Mixed));
+if isempty(k), k = keys(1); end
+key = k(1);
+mixed = F.Mixed;     % the session holding clicks as well as tones
+sk = "Stimulus=Tone|AcqMode=conventional|Frequency=8";
+
+% --- the tabs, on one session --------------------------------------------
+try
+    m.openSession(key); settle(1);
+    app.activateTab("Session"); settle(2);
+    aflush(app); snap(app.Figure,fullfile(out,'analysis-session.png'));
+
+    app.activateTab("Grid"); settle(2);
+    aflush(app); snap(app.Figure,fullfile(out,'analysis-grid.png'));
+
+    app.activateTab("Series");
+    m.selectSeries(sk,Level=40); settle(2);
+    aflush(app); snap(app.Figure,fullfile(out,'analysis-series.png'));
+    v = app.Views.Series;
+    look = v.displaySettings(); look.SideTab = "Peaks";
+    v.applySettings(look); settle(2);
+    aflush(app); snap(app.Figure,fullfile(out,'analysis-series-peaks.png'));
+    look.SideTab = "Threshold"; v.applySettings(look);
+catch me, fprintf('  analysis tabs: %s\n%s\n',me.message,me.getReport);
+end
+
+% --- Trials: the raw sweeps of one condition -------------------------------
+try
+    m.selectSeries(sk,Level=60);
+    app.activateTab("Trials"); settle(1);
+    lr = findall(app.Figure,'Tag','AnalysisTrialsLoadRaw');
+    if ~isempty(lr) && strcmp(lr(1).Visible,'on')
+        aflush(app); snap(app.Figure,fullfile(out,'analysis-trials-results-only.png'));
+        lr(1).ButtonPushedFcn(lr(1),[]);
+    end
+    app.flush(); settle(2);   % the deferred panels (resampling) now, not after a debounce
+    aflush(app); snap(app.Figure,fullfile(out,'analysis-trials.png'));
+catch me, fprintf('  analysis trials: %s\n%s\n',me.message,me.getReport);
+end
+
+% --- the Suthakar & Liberman window ------------------------------------
+try
+    app.activateTab("Series"); m.selectSeries(sk); settle(1);
+    d = app.openDialog("suthakar",sk); settle(2.5);
+    if ~isempty(d), snap(d.Figure,fullfile(out,'analysis-suthakar-liberman.png')); delete(d); end
+catch me, fprintf('  suthakar: %s\n',me.message);
+end
+
+% --- the mixed tone/click session, both acquisition modes ---------------
+try
+    if ~isempty(mixed)
+        m.openSession(mixed(1)); settle(1);
+        app.activateTab("Grid"); settle(2);
+        aflush(app); snap(app.Figure,fullfile(out,'analysis-grid-mixed.png'));
+        m.openSession(key); settle(1);
+    end
+catch me, fprintf('  mixed: %s\n',me.message);
+end
+
+% --- Study ---------------------------------------------------------------
+try
+    app.activateTab("Study"); settle(2);
+    sv = app.Views.Study;
+    for sub = ["Sessions" "Thresholds" "Growth" "Waveforms"]
+        sv.showSub(sub); settle(3);
+        aflush(app); snap(app.Figure,fullfile(out,"analysis-study-" + lower(sub) + ".png"));
+    end
+    sv.showSub("Sessions");
+catch me, fprintf('  analysis study: %s\n%s\n',me.message,me.getReport);
+end
+
+% --- dialogs ---------------------------------------------------------------
+app.activateTab("Series"); m.selectSeries(sk); settle(1);
+dlg = ["settings" "analysis-settings"; "export" "analysis-export"; ...
+       "batch" "analysis-batch"; "review" "analysis-review"; "levels" "analysis-levels"];
+for i = 1:size(dlg,1)
+    try
+        d = app.openDialog(dlg(i,1)); settle(2);
+        if isempty(d), fprintf('  no %s dialog\n',dlg(i,1)); continue; end
+        snap(d.Figure,fullfile(out,dlg(i,2) + ".png"));
+        if dlg(i,1) == "settings"
+            % one more page of the settings dialog: the threshold methods
+            tg = findall(d.Figure,'Type','uitabgroup');
+            if ~isempty(tg)
+                t = findall(tg(1),'Type','uitab','-function',@(h) startsWith(string(h.Title),"Threshold"));
+                if ~isempty(t)
+                    old = tg(1).SelectedTab; tg(1).SelectedTab = t(1);
+                    fire(tg(1),'SelectionChangedFcn',struct('Source',tg(1),'NewValue',t(1),'OldValue',old));
+                    settle(1.5);
+                    snap(d.Figure,fullfile(out,'analysis-settings-thresholds.png'));
+                end
+                t = findall(tg(1),'Type','uitab','-function',@(h) startsWith(string(h.Title),"Peaks"));
+                if ~isempty(t)
+                    old = tg(1).SelectedTab; tg(1).SelectedTab = t(1);
+                    fire(tg(1),'SelectionChangedFcn',struct('Source',tg(1),'NewValue',t(1),'OldValue',old));
+                    settle(1.5);
+                    snap(d.Figure,fullfile(out,'analysis-settings-peaks.png'));
+                end
+            end
+        end
+        try d.cancel(); catch, end
+        if isvalid(d), delete(d); end
+        settle(0.5);
+    catch me, fprintf('  %s dialog: %s\n',dlg(i,1),me.message);
+    end
+end
+
+% --- keyboard shortcuts and glossary windows --------------------------------
+try
+    before = allFigs();
+    app.showShortcuts(); settle(2);
+    g = newFig(before);
+    if ~isempty(g), snap(g(1),fullfile(out,'analysis-keys.png')); delete(g); end
+catch me, fprintf('  keys: %s\n',me.message);
+end
+try
+    before = allFigs();
+    app.showGlossary(); settle(2);
+    g = newFig(before);
+    if ~isempty(g), snap(g(1),fullfile(out,'analysis-glossary.png')); delete(g); end
+catch me, fprintf('  glossary: %s\n',me.message);
+end
+clear closer      % the app first (its close-time save) ...
+clear F           % ... then the study's folder
+end
+
+function aflush(app)
+% Run what the views defer to their timers (AutoRefresh is off here).
+try app.flush(); catch, end
+settle(0.5);
+end
+
+function closeApp(app)
+% Save what is pending and close, before the study's folder is removed.
+try app.Model.flush(); catch, end
+try delete(app); catch, end
 end
 
 % ======================================================================
