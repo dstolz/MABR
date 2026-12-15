@@ -13,7 +13,7 @@ error, never opens a dialog and never makes you wait.
   Ctrl+Shift+D), to set up the server, login and storage roots once for this
   computer.
 - **What is recorded.** (1) When an acquisition schedule comes to rest —
-  finished, stopped or aborted — the `.abr` files it wrote and its notes journal,
+  finished, stopped or aborted — the `.abr` files it wrote (the notes are inside them; the growing notes journal is not a file of the recording),
   as one *recording* for the Subject ID (acquisition system `mabr`, modality
   `ephys`; sample rate of the stored traces, how long the schedule ran and a
   sentence on the stimuli, nothing else). Never in Test Mode or stimulation-only

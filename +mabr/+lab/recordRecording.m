@@ -6,14 +6,15 @@ function ok = recordRecording(info)
 %     Subject          the Subject ID of the session
 %     Start            when the schedule began (a zoned datetime)
 %     Files            the .abr files it wrote, as paths (a cell array)
-%     Notes            the notes journal of the session, '' when there is none
 %     SampleRate       the rate the traces in the files were stored at (Hz)
 %     Stimulus         a sentence on what was presented, '' when not known
 %     Testing, StimulationOnly   the run's mode
 %   A Test Mode or stimulation-only session is never recorded, nor one that
 %   saved no file. The record goes to the outbox of the client (one small file on
 %   this computer); a timer sends it later, and never while a schedule runs.
-%   Only what MABR itself knows is put in it: no channel count, no probe.
+%   The notes journal is not a file of the recording: it grows with every note,
+%   so each schedule would register new bytes at the same path (the notes
+%   are inside each .abr). Only what MABR itself knows is put in it: no channel count, no probe.
 %   OK is true when a record was kept. Never throws, never opens a dialog.
 %
 %   See also mabr.lab.recordAnalysis, mabr.ui.AcqController.
@@ -23,9 +24,6 @@ try
     if ~ready(), return; end
     files = reshape(string(info.Files),1,[]);
     outs = arrayfun(@(f) labclient.Bundles.item(f,Role="raw",Format="abr"),files);
-    if ~isempty(info.Notes) && isfile(info.Notes)
-        outs(end+1) = labclient.Bundles.item(string(info.Notes),Role="other",Kind="notes",Format="notes");
-    end
     d = struct("acquisition_system_code","mabr","modality","ephys");
     if isfinite(info.SampleRate) && info.SampleRate > 0, d.sample_rate_hz = info.SampleRate; end
     d.duration_s = seconds(datetime('now','TimeZone',info.Start.TimeZone) - info.Start);
