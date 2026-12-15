@@ -1556,12 +1556,17 @@ classdef AcqController < handle
                 notify(obj,'BlockSaved',mabr.ui.ProgStateEventData( ...
                     obj.State,struct('file',files{i})));
             end
-            if obj.LabOpen
+            % What was saved is the lab database's to hear of at the next
+            % rest. A run finalized after the schedule already rested -- a
+            % device error puts the state in Error at once (on_engine_error)
+            % and the partial run is finalized and saved after it -- rests
+            % again here, so its files are a recording of their own and not
+            % files no record names.
+            rested = mabr.ui.ProgState.isTerminal(obj.State);
+            if ~isempty(files) && (obj.LabOpen || rested)
                 obj.SavedFiles = [obj.SavedFiles reshape(files,1,[])];
-                % Files of a run finalized after the schedule already rested
-                % (an error ended it first) are recorded with the next rest.
-                if mabr.ui.ProgState.isTerminal(obj.State), obj.lab_rest(); end
             end
+            if rested && (obj.LabOpen || ~isempty(obj.SavedFiles)), obj.lab_rest(); end
             % The alignment verdict goes LAST. Both of the events above write
             % the status line ("Saved ...abr"), so a verdict raised before
             % them -- above all a MISALIGNED one -- would be on screen for a

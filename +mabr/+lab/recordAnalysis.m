@@ -11,6 +11,13 @@ function ok = recordAnalysis(S,file)
 %   a batch (mabr.analysis.Batch); never per autosave. A session read from
 %   Test Mode files is never recorded.
 %
+%   The subject is named as the acquisition named it: the Subject ID as it
+%   was typed, which every .abr holds and the recording was recorded under.
+%   The session's own Subject is a canonical spelling (SUBJ-ID-<ID>, for
+%   grouping files) and is used only when the files do not agree on one typed
+%   ID that stands for it; a subject the database does not know holds the
+%   record for a person, it is never made to fit.
+%
 %   A file written again replaces the version recorded before. To say which,
 %   the ids of the last record of each results file are kept in
 %   .labdb.json beside it, written whole to a temporary file and
@@ -27,7 +34,8 @@ try
     R = load(char(file),'Provenance','Settings');
     F = S.Files;
     keep = find(F.Include).';
-    ins = arrayfun(@(k) input(string(fullfile(char(F.folder(k)),char(F.fileName(k))))),keep);
+    paths = arrayfun(@(k) string(fullfile(char(F.folder(k)),char(F.fileName(k)))),keep);
+    ins = arrayfun(@input,paths);
     if isempty(ins), ins = labclient.Bundles.noItems(); end
     [~,nm,ext] = fileparts(char(file));
     idFile = fullfile(fileparts(char(file)),'.labdb.json');
@@ -40,7 +48,7 @@ try
     detail = struct("pipeline_name","mabr/offline_analysis","status","succeeded", ...
         "code_version",string(R.Provenance.MABRVersion),"parameters",R.Settings);
     b = labclient.Bundles.event(Tool="mabr",EventId=labclient.Bundles.newId(), ...
-        EventType="analysis",SubjectId=S.Subject,OccurredAt=labclient.Bundles.now(), ...
+        EventType="analysis",SubjectId=subjectOf(S,paths),OccurredAt=labclient.Bundles.now(), ...
         Detail=detail,Inputs=ins,Outputs=out,After=after);
     labclient.Outbox.put(labclient.Bundles.seal(b));
     ok = true;
@@ -66,6 +74,43 @@ else
     h = labclient.Hasher.hashNow(it);
     if h ~= "", known(key) = char(h); it.sha256 = h; end
 end
+end
+
+function id = subjectOf(S,paths)
+% The subject the record names: the one ID the included files were acquired
+% under, as typed (see the function's help), else the session's Subject.
+id = string(S.Subject);
+try
+    typed = strings(1,0);
+    for j = 1:numel(paths)
+        [c,raw] = fileSubject(paths(j));
+        raw = strtrim(raw);
+        if c == id && raw ~= "", typed(end+1) = raw; end %#ok<AGROW>
+    end
+    typed = unique(typed,'stable');
+    if isscalar(typed), id = typed; end
+catch me
+    mabr.log.vprintf(2,'Lab database: the subject as typed could not be read (%s).',me.message);
+end
+end
+
+function [c,raw] = fileSubject(path)
+% The subject of one .abr, canonical and as spelled, by the one reader
+% (mabr.analysis.AbrFile). Read once in this MATLAB per path, size and
+% modification time; "" for a file that cannot be read.
+persistent known
+if isempty(known), known = containers.Map('KeyType','char','ValueType','any'); end
+d = dir(char(path));
+key = '';
+if isscalar(d), key = sprintf('%s|%d|%.10f',char(path),d.bytes,d.datenum); end
+if ~isempty(key) && isKey(known,key)
+    v = known(key);
+else
+    rec = mabr.analysis.AbrFile.read(path,ReadTrace=false);
+    v = {string(rec.Subject),string(rec.SubjectRaw)};
+    if ~isempty(key), known(key) = v; end
+end
+c = v{1};  raw = v{2};
 end
 
 function r = recorded(idFile,name)
