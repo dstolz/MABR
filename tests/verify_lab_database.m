@@ -1,0 +1,370 @@
+function verify_lab_database()
+% verify_lab_database  MABR's connection to the lab database (mabr.lab), against labclient.FakeBackend.
+%
+%   Part A  the door. Without the submodule (or on a MATLAB that cannot use
+%           it) every function answers "off" and nothing throws; the client
+%           is named nowhere outside +mabr/+lab; its code uses nothing newer
+%           than R2021b; no path MABR builds, and no generated script,
+%           includes external/CarasLabDB-client.
+%   Part B  an analysis (no pool): a batch records one analysis event per
+%           session, sends them when no job runs, and the results are the
+%           same with the database on and off; a file written again replaces
+%           the version recorded before; Test Mode sessions are not recorded.
+%   Part C  the analysis model: opening writes nothing, an analysis is one
+%           record, autosaves are none, the end of a sitting is one more; a
+%           job suspends sending; the Database... menu entry and the light.
+%   Part D  acquisition (needs the Parallel Computing Toolbox, no hardware): a
+%           Test Mode schedule holds sending while it runs, releases it at
+%           rest, and records nothing; the same session in a real mode is
+%           recorded once, with what MABR knows; stimulation only is not.
+%
+%   No server: the client's fake backend and temporary stores stand in
+%   (mabr.lab.isolate); nothing of this computer's settings is read.
+%
+%   Run:  >> verify_lab_database
+%
+% Daniel Stolzberg (c) 2026
+
+fprintf('== verify_lab_database ==\n');
+root = fileparts(fileparts(mfilename('fullpath')));
+iso = mabr.lab.isolate(); %#ok<NASGU>
+[ok,why] = mabr.lab.available();
+
+partA_door(root,ok,why);
+if ~ok
+    fprintf('  SKIPPED Parts B-D: %s\n',why);
+    return
+end
+pg = mabrtest.prefGuard("WindowPos_Database"); %#ok<NASGU>
+fake = labclient.FakeBackend();
+stand = labclient.DB.useBackend(@() fake); %#ok<NASGU>
+partB_batch(fake);
+partC_model(fake);
+if license('test','Distrib_Computing_Toolbox')
+    partD_acquisition(fake);
+else
+    fprintf('  SKIPPED Part D: the Parallel Computing Toolbox is not available\n');
+end
+end
+
+% =========================================================================
+%  Part A -- the door
+% =========================================================================
+function partA_door(root,ok,why)
+% a program root with no submodule: off, with the sentence that says what to do
+empty = string(tempname);
+mkdir(empty);
+cleanup = onCleanup(@() rmdir(empty,'s'));
+[off,reason] = mabr.lab.available(Folder=empty);
+assert(~off && contains(reason,"git submodule update --init"),'a missing submodule must say how to get it: %s',reason);
+% ... and as the apps see it when that is the answer for this MATLAB
+mabr.lab.available(Folder=empty,Remember=true);
+undo = onCleanup(@() mabr.lab.available(Reset=true));
+[o2,w2] = mabr.lab.available();
+assert(~o2 && w2 == reason,'the answer was not kept');
+info = struct('Subject','SUBJ-ID-1','Start',datetime('now','TimeZone','local'),'Files',{{which('verify_lab_database')}}, ...
+    'Notes','','SampleRate',12000,'Stimulus','x','Testing',false,'StimulationOnly',false);
+assert(isempty(mabr.lab.suspend()),'suspend with no client gave something to clear');
+assert(~mabr.lab.start([]) && isempty(mabr.lab.lamp([],1,[])),'start/lamp with no client');
+assert(~mabr.lab.recordRecording(info),'a recording was kept with no client');
+assert(~mabr.lab.recordAnalysis(struct('TestMode',false),which('verify_lab_database')),'an analysis was kept with no client');
+mabr.lab.flush(1);
+mabr.lab.openWindow([]);                  % says why in the log; opens nothing
+clear undo
+[o3,~] = mabr.lab.available(Reset=true);
+assert(o3 == ok,'Reset did not bring back the real answer');
+fprintf('  PASS Part A1: with no submodule everything is off, says why, and throws nothing\n');
+
+% the client is named in the door only
+hits = strings(0,1);
+for f = sourceFiles(root)
+    if contains(f,[filesep '+lab' filesep]), continue; end
+    if contains(string(fileread(f)),"labclient"), hits(end+1,1) = f; end %#ok<AGROW>
+end
+assert(isempty(hits),'labclient is named outside mabr.lab:\n%s',strjoin(hits,newline));
+% ... and what the door says parses and runs on R2021b
+newer = ["writelines","isMATLABReleaseOlderThan","dictionary(","fontsize(","clim(","xregion(","yregion(","pagemtimes", ...
+    "readlines(","exportgraphics(","matlab.lang.OnOffSwitchState","tiledlayout("];
+door = dir(fullfile(root,'+mabr','+lab','**','*.m'));
+assert(numel(door) >= 8,'the door is not where it should be');
+for k = 1:numel(door)
+    f = fullfile(door(k).folder,door(k).name);
+    code = stripComments(string(fileread(f)));
+    assert(~any(contains(code,newer)),'%s uses something newer than R2021b',f);
+end
+fprintf('  PASS Part A2: labclient is named only in +mabr/+lab, whose code is R2021b\n');
+
+% no path built by MABR, and no script written, includes the submodule
+for f = ["MABR.m","MABRAnalysis.m"]
+    t = string(fileread(fullfile(root,char(f))));
+    assert(contains(t,"|templates|CarasLabDB-client)([\\/]|$)"),'%s does not leave the client off its path',f);
+end
+% (the filter those two share, applied to a path of the client)
+rx = '[\\/](\.git\w*|\.error_logs|\.runtime_data|docs|plans|documentation|templates|CarasLabDB-client)([\\/]|$)';
+assert(~isempty(regexp('C:\x\external\CarasLabDB-client\matlab\+labclient',rx,'once')),'the filter does not match');
+for f = [fullfile("+mabr","+analysis","ScriptWriter.m"),fullfile("examples","quick_analysis.m"), ...
+        fullfile("docs","tools","make_wiki_shots.m")]
+    assert(contains(string(fileread(fullfile(root,char(f)))),"CarasLabDB-client"),'%s does not leave the client off its path',f);
+end
+if ok
+    onPath = string(strsplit(path,pathsep));
+    assert(~any(endsWith(onPath,[filesep 'external' filesep 'CarasLabDB-client' filesep 'tests'])), ...
+        'a client test folder is on the path');
+    assert(~any(contains(onPath,[filesep 'CarasLabDB-client' filesep 'python'])) && ...
+        ~any(contains(onPath,[filesep 'CarasLabDB-client' filesep 'docs'])),'the client was added with genpath');
+end
+fprintf('  PASS Part A3: the paths MABR.m, MABRAnalysis.m, the replication script, quick_analysis and make_wiki_shots build leave the client out\n');
+if ~ok, fprintf('  (the client is not usable here: %s)\n',why); end
+end
+
+function files = sourceFiles(root)
+% Every .m of MABR itself: not the submodules, the tests or the documentation.
+d = dir(fullfile(root,'**','*.m'));
+f = string(fullfile({d.folder},{d.name}));
+skip = contains(f,[filesep 'external' filesep]) | contains(f,[filesep 'tests' filesep]) | ...
+    contains(f,[filesep 'docs' filesep]) | contains(f,[filesep 'plans' filesep]);
+files = reshape(f(~skip),1,[]);
+end
+
+function code = stripComments(text)
+lines = splitlines(text);
+for k = 1:numel(lines)
+    i = strfind(char(lines(k)),'%');
+    if ~isempty(i), lines(k) = extractBefore(lines(k),i(1)); end
+end
+code = join(lines,newline);
+end
+
+% =========================================================================
+%  Part B -- a batch
+% =========================================================================
+function partB_batch(fake)
+F = mabrtest.OfflineFixture.make();                  % analysed with the database off
+c = mabr.analysis.Catalog(F.Root,'CacheFolder',F.CacheFolder,'ResultsFolder',F.ResultsFolder);
+c.scan();
+p = mabr.analysis.Project.open(string(c.ResultsFolder));
+p.ensureSessions(c);
+items = mabrtest.OfflineFixture.items(c,p,F.Keys);
+logFile = string(fullfile(F.ResultsFolder,'logs','lab_batch.csv'));
+run = @() mabr.analysis.Batch.run(items,F.Settings,'SkipCurrent',false,'LogFile',logFile,'Project',p);
+
+subjects = ["SUBJ-ID-9001","SUBJ-ID-9002"];
+world(fake,subjects,["data" "results"],[F.Root F.ResultsFolder],false);
+assert(height(labclient.Outbox.list(Tool="mabr")) == 0,'an outbox to start from');
+before = results(F);
+T1 = run();                                           % database on but not set up: nothing is kept
+assert(height(labclient.Outbox.list(Tool="mabr")) == 0 && isempty(dir(fullfile(F.ResultsFolder,'**','.labdb.json'))), ...
+    'a batch kept records while the database was off here');
+same(before,results(F),'with the database off');
+
+world(fake,subjects,["data" "results"],[F.Root F.ResultsFolder],true);
+T2 = run();
+done = T2.Status ~= "skipped" & T2.Status ~= "failed" & T2.Status ~= "cancelled";
+n = nnz(done);
+assert(n >= 2,'the fixture analysed %d session(s)',n);
+same(before,results(F),'with the database on (results are not influenced by it)');
+assert(isequal(T1.Status,T2.Status),'the batch reports differ with the database on');
+assert(height(labclient.Outbox.list(State="done",Tool="mabr")) == n && numel(fake.Events) == n, ...
+    'expected %d analysis events sent at the end of the batch, got %d in the fake and %d done', ...
+    n,numel(fake.Events),height(labclient.Outbox.list(State="done",Tool="mabr")));
+ev = fake.Events(1);
+assert(ev.event_type == "analysis" && ev.detail.pipeline_name == "mabr/offline_analysis" && ev.detail.status == "succeeded", ...
+    'the analysis event: %s',jsonencode(ev.detail));
+pj = ""; if isfield(ev.detail,'parameters'), pj = string(ev.detail.parameters); elseif isfield(ev.detail,'parameters_json'), pj = string(ev.detail.parameters_json); end
+assert(contains(pj,"NumPermutations") && ~isempty(char(ev.detail.code_version)), ...
+    'the settings used and the code version are in the event');
+assert(any(fake.Artifacts.role == "derived") && any(endsWith(fake.Artifacts.relative_path,".mat")),'the results file is an output');
+assert(~isempty(dir(fullfile(F.ResultsFolder,'**','.labdb.json'))),'the ids of the records were not kept');
+fprintf('  PASS Part B1: a batch records one analysis per session (%d), results identical with the database on and off\n',n);
+
+% a file written again replaces the version recorded before
+T3 = run(); %#ok<NASGU>
+assert(numel(fake.Events) == 2*n && nnz(fake.Dispositions.disposition == "replaced") == n, ...
+    'a second batch should replace each file once (%d events, %d replaced)',numel(fake.Events), ...
+    nnz(fake.Dispositions.disposition == "replaced"));
+fprintf('  PASS Part B2: the results written again replace the files recorded before\n');
+
+% nothing is sent while a job runs: flush does nothing while suspended
+busy = mabr.lab.suspend();
+labclient.Outbox.put(oneRecord());
+mabr.lab.flush(2);
+assert(height(labclient.Outbox.list(State="pending",Tool="mabr")) == 1,'flush sent while sending was suspended');
+clear busy
+mabr.lab.flush(5);
+assert(height(labclient.Outbox.list(State="pending",Tool="mabr")) == 0,'flush did not send once released');
+
+% Test Mode is never recorded
+S = struct('TestMode',true,'Files',table(),'Subject',"SUBJ-ID-9001");
+assert(~mabr.lab.recordAnalysis(S,which('verify_lab_database')),'a Test Mode session was recorded');
+fprintf('  PASS Part B3: nothing is sent while sending is suspended; Test Mode is not recorded\n');
+end
+
+function b = oneRecord()
+% a record of the tool, for the outbox (an analysis of no subject, no files)
+b = labclient.Bundles.seal(labclient.Bundles.event(Tool="mabr",EventId=labclient.Bundles.newId(), ...
+    EventType="analysis",OccurredAt=labclient.Bundles.now(),Detail=struct("pipeline_name","x")));
+end
+
+function R = results(F)
+% The analysed content of every results file (not the times and hosts it was made at).
+d = dir(fullfile(F.ResultsFolder,'**','*.mat'));
+d = d(~strcmp({d.name},'project.mat') & ~contains({d.folder},'.history') & ~contains({d.folder},'logs'));
+assert(~isempty(d),'no results files');
+R = struct();
+for k = 1:numel(d)
+    X = load(fullfile(d(k).folder,d(k).name),'Means','Thresholds','Detection','Peaks','Conditions');
+    R.(matlab.lang.makeValidName(fullfile(d(k).folder,d(k).name))) = X;
+end
+end
+
+function same(a,b,what)
+assert(isequaln(a,b),'the results differ %s',what);
+end
+
+function world(fake,subjects,rootNames,rootPaths,enabled)
+% The fake database and this computer's settings for it.
+n = numel(rootNames);
+fake.Roots = table((1:n)',reshape(rootNames,[],1),repmat("",n,1),'VariableNames',{'root_id','name','description'});
+fake.Subjects = table(reshape(subjects,[],1),repmat("P1",numel(subjects),1), ...
+    repmat("meriones_unguiculatus",numel(subjects),1),repmat("F",numel(subjects),1), ...
+    'VariableNames',{'subject_id','project_id','species_code','sex'});
+s = labclient.Settings.defaults();
+s.Enabled = enabled;
+s.Server = "labdb.test";
+s.Username = "jdoe";
+s.Roots = struct("Name",cellstr(rootNames),"Path",cellstr(rootPaths));
+labclient.Settings.save(s);
+labclient.Secrets.setFake(labclient.Settings.load(),fake.Password);
+end
+
+% =========================================================================
+%  Part C -- the analysis model and the windows
+% =========================================================================
+function partC_model(fake)
+F = mabrtest.OfflineFixture.make('Analyse',false);
+world(fake,["SUBJ-ID-9001","SUBJ-ID-9002"],["data" "results"],[F.Root F.ResultsFolder],true);
+n0 = numel(fake.Events);
+m = mabr.ui.analysis.Model('AutoRefresh',false,'Interactive',false,'CacheFolder',char(F.CacheFolder), ...
+    'ResultsFolderOverride',F.ResultsFolder,'SettingsOverride',F.Settings);
+seen = containers.Map('KeyType','char','ValueType','logical');
+m.ProgressFcn = @(op,title) markSuspended(seen,title);
+c0 = height(labclient.Outbox.list(Tool="mabr"));      % (Part B's records are still listed, as done)
+count = @() height(labclient.Outbox.list(Tool="mabr")) - c0;
+m.openRoot(F.Root);
+key = F.Keys(1);
+m.openSession(key);
+assert(count() == 0 && isempty(dir(fullfile(F.ResultsFolder,'**','.labdb.json'))),'opening a folder or a session wrote or recorded something');
+assert(~isempty(seen.keys()) && all(cell2mat(seen.values())),'a job ran without sending being suspended');
+assert(~labclient.Sync.suspended(),'sending is still suspended after the jobs');
+m.analyze();
+assert(count() == 1,'a finished analysis should be one record (got %d)',count());
+% edits are autosaved, never recorded; the end of the sitting is one record
+sk = m.seriesKeys();
+m.selectSeries(sk(1));
+m.acceptFit();
+m.flush();
+m.setNoResponse();                          % a second edit, a second write
+m.flush();
+assert(count() == 1,'an autosave was recorded (%d records)',count());
+m.closeSession();
+assert(count() == 2,'the end of the sitting should record once more (%d records)',count());
+mabr.lab.flush(10);
+assert(numel(fake.Events) - n0 == 2 && any(fake.Dispositions.disposition == "replaced"), ...
+    'the second record should replace the first version of the results file');
+fprintf('  PASS Part C1: open writes nothing; an analysis is one record, autosaves none, the end of a sitting one that replaces\n');
+delete(m);
+
+% the window: the light and Database... in the menu, the key, the position
+app = mabr.ui.AnalysisApp(F.Root,Visible="off",ResultsFolder=F.ResultsFolder,CacheFolder=F.CacheFolder, ...
+    Settings=F.Settings,Restore=false,RememberState=false,ProgressMode="none",AutoRefresh=false);
+closer = mabrtest.OfflineFixture.closer(app,F); %#ok<NASGU>
+f = app.Figure;
+assert(~isempty(findall(f,'Tag','LabClientLamp')),'the analysis window has no database light');
+mi = findall(f,'Tag','AnalysisMenuDatabase');
+assert(isscalar(mi) && contains(string(mi.Text),"Database") && contains(string(mi.Text),"Ctrl+Shift+D"),'the Database... menu entry');
+assert(mabr.ui.analysis.Commands.keyText("file.database") == "Ctrl+Shift+D",'the key of Database...');
+app.runCommand("file.database");
+panel = labclient.Panel.open(Visible=false);
+assert(~isempty(panel.Fig) && isvalid(panel.Fig),'the Database window did not open');
+delete(panel.Fig);
+assert(ispref('MABR','WindowPos_Database'),'the Database window''s position was not remembered');
+fprintf('  PASS Part C2: the light, Database... (Ctrl+Shift+D) and the remembered position in the analysis window\n');
+end
+
+function p = markSuspended(seen,title)
+seen(char(title)) = labclient.Sync.suspended(); %#ok<NASGU>
+p = [];
+end
+
+% =========================================================================
+%  Part D -- acquisition
+% =========================================================================
+function partD_acquisition(fake)
+cfg = mabr.Config;
+out = string(tempname);
+mkdir(out);
+cleanup = onCleanup(@() mabrtest.SyntheticABR.rmdirQuiet(out)); %#ok<NASGU>
+world(fake,"SUBJ-ID-4242","rig",out,true);
+n0 = numel(fake.Events);
+c0 = height(labclient.Outbox.list(Tool="mabr"));      % earlier parts' records are still listed, as done
+
+ctrl = mabr.ui.AcqController(cfg,true);          % Test Mode loopback
+dctrl = onCleanup(@() delete(ctrl)); %#ok<NASGU>
+ctrl.waitUntilReady();
+bank = mabr.stim.demoStimuli(cfg,'Frequencies',8,'Levels',[30 60],'PipDuration',0.002);
+ctrl.setStimuli(bank);
+ctrl.Schedule.Strategy        = 'conventional';
+ctrl.Schedule.Repetitions     = 6;
+ctrl.Schedule.ISI             = 0.02;
+ctrl.Schedule.build();
+ctrl.Schedule.TestingFrameDelay = 0.001;
+ctrl.Session.Subject.ID = 'SUBJ-ID-4242';
+ctrl.Session.OutputPath = char(out);
+
+ctrl.start();
+assert(labclient.Sync.suspended(),'sending is not held while a schedule runs');
+waitState(ctrl,mabr.ui.ProgState.SchedComplete,90);
+assert(~labclient.Sync.suspended(),'sending is still held after the schedule rested');
+info = ctrl.LastLabInfo;
+files = dir(fullfile(out,'**','*.abr'));
+assert(info.Testing && numel(info.Files) == numel(files) && numel(files) == 2 && info.Subject == "SUBJ-ID-4242", ...
+    'the rest handed over %d file(s) of %d for %s',numel(info.Files),numel(files),string(info.Subject));
+assert(height(labclient.Outbox.list(Tool="mabr")) == c0 && numel(fake.Events) == n0,'a Test Mode session was recorded');
+fprintf('  PASS Part D1: a Test Mode schedule holds sending while it runs, releases it at rest, records nothing\n');
+
+% the same rest in a real mode: one recording, what MABR knows, nothing else
+info.Testing = false;
+assert(mabr.lab.recordRecording(info),'the session was not recorded');
+assert(height(labclient.Outbox.list(State="pending",Tool="mabr")) == 1,'expected one record waiting');
+mabr.lab.flush(10);
+assert(numel(fake.Events) == n0 + 1,'the recording was not sent');
+ev = fake.Events(end);
+d = ev.detail;
+assert(ev.event_type == "recording" && ev.subject_id == "SUBJ-ID-4242" && d.acquisition_system_code == "mabr" && ...
+    d.modality == "ephys" && d.sample_rate_hz == cfg.ADCSampleRate && d.duration_s > 0 && ~isempty(char(d.stimulus_protocol)), ...
+    'the recording event: %s',jsonencode(d));
+assert(~isfield(d,'n_channels') && ~isfield(d,'probe_id'),'a recording says more than MABR knows');
+assert(nnz(endsWith(fake.Artifacts.relative_path,".abr")) == 2,'the two .abr files are the outputs');
+info.StimulationOnly = true;
+assert(~mabr.lab.recordRecording(info),'a stimulation-only session was recorded');
+fprintf('  PASS Part D2: a real-mode session is one recording of its .abr files; stimulation only is not recorded\n');
+
+% an abort rests too, and releases sending
+ctrl.Schedule.Repetitions = 60;
+ctrl.Schedule.build();
+ctrl.Schedule.TestingFrameDelay = 0.001;
+ctrl.start();
+assert(labclient.Sync.suspended(),'sending is not held');
+ctrl.abort();
+waitState(ctrl,mabr.ui.ProgState.Idle,60);
+assert(~labclient.Sync.suspended(),'sending is still held after an abort');
+fprintf('  PASS Part D3: an abort is a rest, and sending goes on\n');
+end
+
+function waitState(ctrl,state,timeout)
+t0 = tic;
+while ctrl.State ~= state && toc(t0) < timeout
+    pause(0.05);
+end
+assert(ctrl.State == state,'expected %s within %g s, still %s',string(state),timeout,string(ctrl.State));
+end

@@ -443,6 +443,9 @@ classdef TestRunner < handle
             % assert). The report is printed, not just returned, so the stack
             % lands in the log next to the output that preceded it.
             ok = true; msg = '';
+            % A verification never reaches the lab database or changes what a
+            % person has set up for it (mabr.lab.isolate).
+            lab = mabr.lab.isolate(); %#ok<NASGU>
             try
                 fcn(args{:});
             catch me
