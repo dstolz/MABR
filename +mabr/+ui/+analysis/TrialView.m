@@ -752,6 +752,14 @@ classdef TrialView < mabr.ui.analysis.View
             mabr.ui.analysis.TrialView.quietAxes(ax2);
             obj.Handles.PermNullAxes = ax2;
             obj.Handles.PermPanel = sp;
+            % Shown over the null plot only while the null was not saved
+            % (nullBlank), where re-running detection is what brings it back.
+            obj.Handles.PermRerun = uibutton(sp,'Text','Re-run detection','Visible','off', ...
+                'Tag','AnalysisTrialsRerunDetection', ...
+                'Tooltip','Run the analysis again from the detect step so the null distribution is kept', ...
+                'ButtonPushedFcn',obj.viewWrap(@(~,~) obj.rerunDetection()));
+            sp.SizeChangedFcn = @(~,~) obj.placeRerun();
+            obj.placeRerun();
             for a = [ax ax2]
                 cm = uicontextmenu(fig);
                 mabr.ui.analysis.FigureExport.addContextItems(cm,@() obj.Handles.PermPanel,obj.Host);
@@ -1835,6 +1843,7 @@ classdef TrialView < mabr.ui.analysis.View
             top = max([cnt 1])*1.1;
             obj.putXY('null_obs',H.PermObserved,[obs obs],[0 top]);
             obj.put('null_text',H.PermNullText,'String','');
+            obj.showRerun(false);
             lo = min([e(1) obs]);  hi = max([e(end) obs]);
             if hi <= lo, hi = lo + 1; end
             obj.put('null_xlim',ax2,'XLim',[lo hi] + [-1 1]*0.03*(hi - lo));
@@ -1853,6 +1862,39 @@ classdef TrialView < mabr.ui.analysis.View
             obj.putXY('null_obs',H.PermObserved,NaN,NaN);
             obj.put('null_text',H.PermNullText,'String',txt);
             obj.put('null_title',H.PermNullAxes.Title,'String','Null distribution');
+            obj.showRerun(txt == string(mabr.ui.analysis.TrialView.NoNullText));
+        end
+
+        function showRerun(obj,tf)
+            % The Re-run detection button, only where the null is missing
+            % (and only when a person can press it: not while busy).
+            H = obj.Handles;
+            if ~isfield(H,'PermRerun') || ~isvalid(H.PermRerun), return; end
+            if tf
+                try
+                    tf = ~obj.Model.Busy;
+                catch
+                end
+            end
+            obj.put('null_rerun',H.PermRerun,'Visible',char(matlab.lang.OnOffSwitchState(tf)));
+        end
+
+        function placeRerun(obj)
+            % Centre the button under the null plot's message.
+            H = obj.Handles;
+            if ~isfield(H,'PermRerun') || ~isvalid(H.PermRerun), return; end
+            try
+                pp = getpixelposition(H.PermPanel);
+                w = 150;  h = 26;
+                H.PermRerun.Position = [max(0,(pp(3)-w)/2), pp(4)*0.235 - h/2, w, h];
+            catch
+            end
+        end
+
+        function rerunDetection(obj)
+            % Run the analysis again from the detect step (the null
+            % distributions are not stored in the results file).
+            obj.Model.analyze(From="detect");
         end
 
         function tt = permTimes(~,D,d,n)
