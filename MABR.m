@@ -15,6 +15,10 @@ function h = MABR(rootDir)
 %   optional at runtime; granary is not, and a clone missing it launches with
 %   a warning and no log file (see mabr.log.granaryAvailable).
 %
+%   A third, external/CarasLabDB-client, is the lab database's client. It is
+%   NOT on this path: mabr.lab.available loads it through its own
+%   useLabClient (see docs/Lab-Database.md), and MABR runs without it.
+%
 % Daniel Stolzberg (c) 2019-2026
 
 if ~ispc
@@ -37,7 +41,7 @@ end
 % (MABRAnalysis.m applies the same rule.)
 p  = cellstr(split(string(genpath(rootDir)),pathsep));
 nonCode = ~cellfun(@isempty,regexp(p, ...
-    '[\\/](\.git\w*|\.error_logs|\.runtime_data|docs|plans|documentation|templates)([\\/]|$)','once'));
+    '[\\/](\.git\w*|\.error_logs|\.runtime_data|docs|plans|documentation|templates|CarasLabDB-client)([\\/]|$)','once'));
 subTests = contains(p,[filesep 'external' filesep]) & ...
     ~cellfun(@isempty,regexp(p,'[\\/]tests([\\/]|$)','once'));
 p = p(~cellfun(@isempty,p) & ~nonCode & ~subTests);

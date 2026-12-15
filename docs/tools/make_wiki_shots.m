@@ -56,7 +56,7 @@ if ispref('MABR'), rmpref('MABR'); end
 
 here = fileparts(mfilename('fullpath'));
 root = fileparts(fileparts(here));
-p = split(string(genpath(root)),pathsep); p(p==""|contains(p,'.git'))=[];
+p = split(string(genpath(root)),pathsep); p(p==""|contains(p,'.git')|contains(p,'CarasLabDB-client'))=[];
 addpath(char(join(p,pathsep)));
 addpath(fullfile(root,'tests'));
 

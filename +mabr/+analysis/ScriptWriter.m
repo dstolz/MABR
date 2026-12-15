@@ -471,9 +471,9 @@ classdef ScriptWriter
                         q("mabr_replication_" + stamp) + "); end";
                 end
             end
-            L(end+1,1) = "% MABR and every folder under it except .git, as MABR.m adds them.";
+            L(end+1,1) = "% MABR and every folder under it except .git and the lab database client, as MABR.m adds them.";
             L(end+1,1) = "mabrPath = split(string(genpath(MABRROOT)),pathsep);";
-            L(end+1,1) = "mabrPath(mabrPath == """" | contains(mabrPath,'.git')) = [];";
+            L(end+1,1) = "mabrPath(mabrPath == """" | contains(mabrPath,'.git') | contains(mabrPath,'CarasLabDB-client')) = [];";
             L(end+1,1) = "addpath(char(join(mabrPath,pathsep)));";
 
             % ---- 3 settings -----------------------------------------------
