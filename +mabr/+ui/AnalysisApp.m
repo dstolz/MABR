@@ -699,7 +699,7 @@ classdef AnalysisApp < handle
             names = ["OfflineAnalysis","OfflineAnalysisSettings","OfflineAnalysisExport", ...
                 "OfflineAnalysisBatch","OfflineAnalysisBatchReport","OfflineAnalysisReview", ...
                 "OfflineAnalysisLevels","OfflineAnalysisPrompt","OfflineAnalysisFigureExport", ...
-                "OfflineAnalysisKeys","OfflineAnalysisSuthakar"];
+                "OfflineAnalysisKeys","OfflineAnalysisSuthakar","Database"];
         end
 
         function app = findOpen()
@@ -898,7 +898,7 @@ classdef AnalysisApp < handle
         end
 
         function buildStatusBar(app,root)
-            g = uigridlayout(root,[1 2],'ColumnWidth',{'1x',120},'Padding',[2 0 2 0], ...
+            g = uigridlayout(root,[1 3],'ColumnWidth',{'1x',120,0},'Padding',[2 0 2 0], ...
                 'ColumnSpacing',6,'BackgroundColor',mabr.ui.analysis.Style.Panel);
             g.Layout.Row = 2;
             s = uilabel(g,'Text','','Tag','AnalysisStatusText','FontColor',mabr.ui.analysis.Style.Ink);
@@ -910,6 +910,8 @@ classdef AnalysisApp < handle
             w.ButtonPushedFcn = app.cb(@(~,~) app.activateTab("Session"));
             app.H.StatusText = s;
             app.H.StatusWarnings = w;
+            % the lab database's light (mabr.lab), when its client is available
+            if ~isempty(mabr.lab.lamp(g,3,app.Figure)), g.ColumnWidth = {'1x',120,190}; end
         end
 
         function buildBrowser(app)
@@ -943,6 +945,7 @@ classdef AnalysisApp < handle
             app.item(m,T("Export Again","file.exportAgain"),'AnalysisMenuExportAgain',@() app.Model.exportAgain());
             app.item(m,"Export Figure…",'AnalysisMenuExportFigure',@() app.openDialog("figureExport"));
             app.item(m,"Export Analysis Script…",'AnalysisMenuExportScript',@() app.exportScript());
+            app.item(m,T("Database…","file.database"),'AnalysisMenuDatabase',@() mabr.lab.openWindow(app.Figure),true);
             app.item(m,"Close",'AnalysisMenuClose',@() app.close(),true);
 
             m = uimenu(f,'Text','&Edit','Tag','AnalysisTopMenuEdit');
@@ -1725,6 +1728,7 @@ classdef AnalysisApp < handle
                 case "file.export",      app.openDialog("export");
                 case "file.exportAgain", m.exportAgain();
                 case "file.exportScript", app.exportScript();
+                case "file.database",    mabr.lab.openWindow(app.Figure);
                 case "edit.undo",        m.undo();
                 case "edit.redo",        m.redo();
                 case "edit.note",        app.openNote();
