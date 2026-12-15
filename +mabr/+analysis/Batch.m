@@ -174,6 +174,7 @@ classdef Batch
             catch
                 % a sink that cancels now has nothing left to cancel
             end
+            mabr.lab.flush(5);      % a batch with no window has no sender running; none while a job is
             T = table(items.Key,Status,Seconds,Message,items.ResultsFile,repmat(hash,n,1), ...
                 'VariableNames',{'Key','Status','Seconds','Message','ResultsFile','SettingsHash'});
         end
@@ -377,6 +378,7 @@ classdef Batch
                 % which is an ordinary previous results file.
                 mabr.analysis.Batch.keepHistory(out,key,rf,lost ~= "" && late == "unchanged");
                 S.saveResults(out,IncludeSweeps=false);
+                mabr.lab.recordAnalysis(S,out);     % the lab database, if on: never throws, never waits
                 if opts.SummaryFigure
                     try
                         mabr.analysis.Batch.summaryFigure(S,key,figFolder);

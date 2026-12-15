@@ -170,6 +170,7 @@ classdef Model < handle
         ResultsFile (1,1) string = ""       % the open session's results file
         SessionDirty (1,1) logical = false
         HistoryPending (1,1) logical = false
+        LabPending (1,1) logical = false    % the results file was written since it was last recorded in the lab database
         SavedUnitOverride = []              % the unit override the open results were made with
         FailedText                          % containers.Map: session key -> failure text
         JobStep (1,1) string = ""
@@ -531,6 +532,7 @@ classdef Model < handle
                 action (1,1) string = "leaving the session"
             end
             obj.flush();
+            obj.labRecord();
             ok = true;
             if isempty(obj.Session) || ~obj.SessionDirty, return; end
             if ~any(obj.SaveState == ["conflict","readonly","failed"]), return; end
@@ -747,6 +749,7 @@ classdef Model < handle
                 return
             end
             obj.saveNow();
+            obj.labRecord();
         end
 
         function refit(obj)
@@ -761,7 +764,7 @@ classdef Model < handle
                 obj.analysisFailed(me,state0);
                 rethrow(me);
             end
-            if ok, obj.saveNow(); end
+            if ok, obj.saveNow(); obj.labRecord(); end
         end
 
         function txt = setSettings(obj,s,opts)
@@ -3047,6 +3050,9 @@ classdef Model < handle
             end
             obj.assertNotBusy();
             obj.Busy = true;
+            % Nothing is sent to the lab database while a job runs (cleared
+            % with this function's variables, an error or Ctrl+C included).
+            labHold = mabr.lab.suspend(); %#ok<NASGU>
             % Ctrl+C in the command window is not an error the try below
             % can catch: it unwinds straight through this function, which
             % would leave Busy true for good -- every later edit "Busy, try
@@ -4169,6 +4175,18 @@ classdef Model < handle
             obj.Stamp = mabr.ui.analysis.Model.fileStamp(f);
             obj.SessionDirty = false;
             obj.HistoryPending = false;
+            obj.LabPending = true;
+        end
+
+        function labRecord(obj)
+            % Tell the lab database about the open session's results file
+            % when it was written since it was last told (mabr.lab: it
+            % keeps the record on this computer, sends nothing, never throws).
+            % Called when an analysis has finished and when a sitting of
+            % review ends -- never per autosave.
+            if ~obj.LabPending || isempty(obj.Session) || obj.ResultsFile == "", return; end
+            obj.LabPending = false;
+            mabr.lab.recordAnalysis(obj.Session,obj.ResultsFile);
         end
 
         function saveFailed(obj,me,where)
