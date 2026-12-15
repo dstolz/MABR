@@ -9,7 +9,8 @@ function verify_lab_database()
 %   Part B  an analysis (no pool): a batch records one analysis event per
 %           session, sends them when no job runs, and the results are the
 %           same with the database on and off; a file written again replaces
-%           the version recorded before; Test Mode sessions are not recorded.
+%           the version recorded before; Test Mode sessions are not recorded;
+%           the subject is the Subject ID as typed at acquisition.
 %   Part C  the analysis model: opening writes nothing, an analysis is one
 %           record, autosaves are none, the end of a sitting is one more; a
 %           job suspends sending; the Database... menu entry and the light.
@@ -232,6 +233,47 @@ for e = new
 end
 assert(linked > 0 && loose > 0,'the fixture should give analyses of both kinds (%d, %d)',linked,loose);
 fprintf('  PASS Part B4: the inputs of %d analyses name the recording''s artifacts; %d of never recorded files are recorded, with them unresolved\n',linked,loose);
+partB5_subject(fake,F,paths(mine));
+end
+
+function partB5_subject(fake,F,abr)
+% The analysis names the subject as the acquisition did: the Subject ID as
+% typed, which each .abr holds, not the canonical spelling the session files
+% it under -- so a recording and its analysis are one subject's in the database.
+world(fake,["SUBJ-ID-9001","SUBJ-ID-9002","9001"],["data" "results"],[F.Root F.ResultsFolder],true);
+d = dir(fullfile(F.ResultsFolder,'**','*.mat'));
+d = d(~strcmp({d.name},'project.mat') & ~contains({d.folder},'.history') & ~contains({d.folder},'logs'));
+src = string(tempname);
+mkdir(src);
+cleanup = onCleanup(@() mabrtest.SyntheticABR.rmdirQuiet(src)); %#ok<NASGU>
+typed = ["9001" "9001";               % every file typed alike: that ID
+         "9001" "SUBJ-ID-9001"];      % two spellings: the session's own
+want  = ["9001" "SUBJ-ID-9001"];
+for c = 1:2
+    folder = fullfile(src,sprintf('case%d',c));
+    mkdir(folder);
+    names = strings(2,1);
+    for k = 1:2
+        A = load(char(abr(k)),'-mat');
+        A.ABR_Data.Subject = char(typed(c,k));
+        [~,nm,ext] = fileparts(char(abr(k)));
+        names(k) = string([nm ext]);
+        save(fullfile(folder,[nm ext]),'-struct','A');
+    end
+    out = fullfile(F.ResultsFolder,sprintf('typed_subject_%d',c));
+    mkdir(out);
+    file = fullfile(out,d(1).name);
+    copyfile(fullfile(d(1).folder,d(1).name),file);
+    S = struct('TestMode',false,'Subject',"SUBJ-ID-9001", ...
+        'Files',table(true(2,1),repmat(string(folder),2,1),names,'VariableNames',{'Include','folder','fileName'}));
+    n0 = numel(fake.Events);
+    assert(mabr.lab.recordAnalysis(S,file),'the analysis of case %d was not kept',c);
+    mabr.lab.flush(10);
+    assert(numel(fake.Events) == n0 + 1,'the analysis of case %d was not sent',c);
+    assert(fake.Events(end).subject_id == want(c),'case %d names the subject %s, not %s', ...
+        c,string(fake.Events(end).subject_id),want(c));
+end
+fprintf('  PASS Part B5: an analysis names the Subject ID as typed at acquisition; files that disagree, the session''s own\n');
 end
 
 function b = oneRecord()

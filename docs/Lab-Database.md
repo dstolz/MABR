@@ -17,10 +17,15 @@ error, never opens a dialog and never makes you wait.
   as one *recording* for the Subject ID (acquisition system `mabr`, modality
   `ephys`; sample rate of the stored traces, how long the schedule ran and a
   sentence on the stimuli, nothing else). Never in Test Mode or stimulation-only
-  mode. (2) When an analysis has finished, a batch has analysed a session, or a
+  mode. A run that a device error cut short is saved after the schedule has
+  already rested; its files are then a recording of their own. (2) When an analysis has finished, a batch has analysed a session, or a
   sitting of review of a session ends, its results file as one *analysis* with
   the session's `.abr` files as inputs and the settings used. Written again, a
   results file replaces the version recorded before. Autosaves record nothing.
+  The analysis is recorded for the Subject ID as it was typed at acquisition
+  (each `.abr` holds it), so it is the subject the recording was recorded for;
+  when a session's files do not agree on one typed ID, for the session's own
+  `SUBJ-ID-<ID>` spelling.
 - **When it is sent.** Records are kept on this computer and sent by a timer, never while a
   schedule runs or an analysis job runs. A subject the database does not know
   holds the record until a person assigns it in the Database window.
