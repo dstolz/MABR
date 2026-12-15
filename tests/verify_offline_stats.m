@@ -54,8 +54,9 @@ function verify_offline_stats()
 %   coloured noise, a polarity-locked CM as large as the noise and a 600 Hz
 %   interferer of random phase in every sweep -- it rejects at its nominal
 %   rate with a louder level's template and cross-fitted, and a CM 3x the
-%   noise changes nothing; near threshold it detects far more often than the
-%   power test on the same sweeps; a known delay of the response is
+%   noise changes nothing; near threshold, with the next-louder level's
+%   template, it detects far more often than the power test on the same
+%   sweeps; a known delay of the response is
 %   recovered as the lag and never read as an earlier one; too few sign
 %   patterns give NaN; the global random stream is untouched.
 %
@@ -884,14 +885,20 @@ cm3 = 3*sig0*sin(2*pi*1000*tt).*pol;
 [z1,p1] = mabr.analysis.SingleTrial.templateTest(E + cm3,pol,[],resp,yT,L,B,RandStream('threefry','Seed',7),dtms);
 assert(p1 == p0 && abs(z1 - z0) <= 1e-9*max(abs(z0),1),'the matched filter changed when a CM was added (p %.3f -> %.3f).',p0,p1);
 
-% Power near threshold: a quieter (later) response of response power a
-% tenth of the residual noise power, template from the louder level.
+% Power near threshold: a 40 dB response of response power 0.15 of the
+% residual noise power, the template from the NEXT-louder level (50 dB), as
+% Session takes it. (The 80 dB template matches a 40 dB response no better
+% than r 0.28 at any delay in 0..L -- the waves move too far over 40 dB --
+% so it was no test of the gain a known shape gives; at 0.15 the matched
+% filter detects ~56% to the power test's ~18%, at 0.10 ~38% to ~11%.)
+yN = mabrtest.SyntheticABR.template(tAll,50,16,truth);
+yN = yN/max(abs(yN))*sig0;
 yQ = mabrtest.SyntheticABR.template(tAll,40,16,truth);
-yQ = yQ/sqrt(mean(yQ(resp).^2))*sqrt(0.1)*sig0/sqrt(N);
+yQ = yQ/sqrt(mean(yQ(resp).^2))*sqrt(0.15)*sig0/sqrt(N);
 nP = 100;  dT = false(nP,1);  dP = dT;  lag = NaN(nP,1);
 for c = 1:nP
     X = noiseOf(gen) + yQ;
-    [~,q,lag(c)] = mabr.analysis.SingleTrial.templateTest(X,pol,[],resp,yT,L,B,perm,dtms);
+    [~,q,lag(c)] = mabr.analysis.SingleTrial.templateTest(X,pol,[],resp,yN,L,B,perm,dtms);
     dT(c) = q < 0.05;
     [~,q] = mabr.analysis.SingleTrial.powerTest(X,pol,[],resp,B,perm);
     dP(c) = q < 0.05;

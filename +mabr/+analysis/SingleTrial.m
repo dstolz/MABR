@@ -320,9 +320,10 @@ classdef SingleTrial
             %
             % With template EMPTY there is no louder level: the condition is
             % CROSS-FITTED instead -- the sweeps split alternately within each
-            % group, the template made from one half and tested on the other,
-            % both ways, at delay 0, the two Z combined as (Z1 + Z2)/sqrt(2)
-            % against the same combination of their nulls. The halves are
+            % group and the two halves' balanced means correlated at delay 0:
+            % the statistic is their inner product (each demeaned over rows),
+            % the null the same with the residual signs of BOTH halves
+            % flipped, Z the statistic over the null's SD. The halves are
             % disjoint, so this is still not circular.
             %
             % Too few distinct sign patterns (MinSignPatterns, as powerTest)
@@ -362,27 +363,50 @@ classdef SingleTrial
             idx = find(rows);
 
             if isempty(template)
-                % ---- Cross-fit: template from one half, test on the other.
+                % ---- Cross-fit: the two halves' balanced means against each
+                % other. The statistic is their inner product over rows (each
+                % demeaned) -- symmetric, so "a's template on b" and "b's
+                % template on a" are one number, not two. (They used to be
+                % taken as two Z and summed against two nulls drawn with each
+                % template held FIXED: the observed pair is almost perfectly
+                % correlated while the nulls are independent, so the sum had
+                % about twice its null's variance, a false-positive rate near
+                % 0.12 at alpha 0.05.) The null flips the residual signs of
+                % BOTH halves, which under H0 are independent and symmetric.
                 G = mabr.analysis.SingleTrial.groupInfo(pol,strata);
-                half = false(1,N);
+                a = false(1,N);
                 for g = 1:G.nG
                     k = find(G.gid == g);
-                    half(k(1:2:end)) = true;
+                    a(k(1:2:end)) = true;
                 end
-                zs = 0;  zn = zeros(B,1);
-                for h = [true false]
-                    a = half == h;  b = ~a;
-                    if nnz(a) < 2 || nnz(b) < 2, return; end
-                    ta = mabr.analysis.Stats.balancedMean(X(:,a),pol(a),strata(a));
-                    [Tm,~] = mabr.analysis.SingleTrial.shiftedTemplates(ta,idx,0);
-                    if isempty(Tm), return; end
-                    [z,~,~,Zn] = mabr.analysis.SingleTrial.projectionTest( ...
-                        X(idx,b),pol(b),strata(b),Tm,B,stream);
-                    if ~isfinite(z), return; end
-                    zs = zs + z;  zn = zn + Zn;
+                b = ~a;
+                if nnz(a) < 2 || nnz(b) < 2, return; end
+                Ga = mabr.analysis.SingleTrial.groupInfo(pol(a),strata(a));
+                Gb = mabr.analysis.SingleTrial.groupInfo(pol(b),strata(b));
+                if Ga.N - Ga.nG < 1 || Gb.N - Gb.nG < 1, return; end
+                minLog = log(mabr.analysis.SingleTrial.MinSignPatterns);
+                if mabr.analysis.SingleTrial.logSignPatterns(Ga) < minLog || ...
+                        mabr.analysis.SingleTrial.logSignPatterns(Gb) < minLog
+                    return
                 end
-                Z = zs/sqrt(2);
-                p = (1 + sum(zn/sqrt(2) >= Z))/(B + 1);
+                Xa = X(idx,a);  Xb = X(idx,b);
+                ma = Xa*Ga.w;   mb = Xb*Gb.w;
+                C  = (ma - mean(ma)).'*(mb - mean(mb));
+                Ra = mabr.analysis.SingleTrial.residuals(Xa,Ga).*((Ga.w.*Ga.oddScale).');
+                Rb = mabr.analysis.SingleTrial.residuals(Xb,Gb).*((Gb.w.*Gb.oddScale).');
+                Cn = zeros(B,1);
+                done = 0;
+                while done < B
+                    nBlk = min(mabr.analysis.SingleTrial.BlockSize, B - done);
+                    Ma = Ra*mabr.analysis.SingleTrial.balancedSigns(Ga,nBlk,stream);
+                    Mb = Rb*mabr.analysis.SingleTrial.balancedSigns(Gb,nBlk,stream);
+                    Cn(done+(1:nBlk)) = sum((Ma - mean(Ma,1)).*(Mb - mean(Mb,1)),1).';
+                    done = done + nBlk;
+                end
+                sd = std(Cn);
+                if ~(isfinite(C) && isfinite(sd) && sd > 0), return; end
+                Z = C/sd;
+                p = (1 + sum(Cn >= C))/(B + 1);
                 lagMs = 0;
                 return
             end
