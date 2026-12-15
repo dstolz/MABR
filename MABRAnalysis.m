@@ -29,7 +29,7 @@ rootDir = fileparts(mfilename('fullpath'));
 % documentation/ and templates/.
 p  = cellstr(split(string(genpath(rootDir)),pathsep));
 nonCode = ~cellfun(@isempty,regexp(p, ...
-    '[\\/](\.git\w*|\.error_logs|\.runtime_data|docs|plans|documentation|templates)([\\/]|$)','once'));
+    '[\\/](\.git\w*|\.error_logs|\.runtime_data|docs|plans|documentation|templates|CarasLabDB-client)([\\/]|$)','once'));
 subTests = contains(p,[filesep 'external' filesep]) & ...
     ~cellfun(@isempty,regexp(p,'[\\/]tests([\\/]|$)','once'));
 p = p(~cellfun(@isempty,p) & ~nonCode & ~subTests);

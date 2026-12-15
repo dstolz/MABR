@@ -4,3 +4,6 @@
 [submodule "external/granary"]
 	path = external/granary
 	url = https://github.com/dstolz/granary
+[submodule "external/CarasLabDB-client"]
+	path = external/CarasLabDB-client
+	url = https://github.com/dstolz/CarasLabDB-client.git

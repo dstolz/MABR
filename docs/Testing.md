@@ -19,6 +19,8 @@ MABR ships a verification suite that runs with **no audio hardware**. It require
 
 **Run one MATLAB at a time, or give test runs their own preferences folder.** Several scripts write MATLAB preferences (and put them back); MATLAB's `setpref` takes no lock, and two sessions writing `matlabprefs.mat` at once have corrupted it on the reference machine more than once ("File might be corrupt" at the next start, every remembered setting gone). A headless run can be isolated from your own preferences entirely by pointing `MATLAB_PREFDIR` at a scratch folder before starting MATLAB, for example from a shell: `MATLAB_PREFDIR=C:\Temp\mabr_tests_prefs matlab -batch run_all_verifications`.
 
+**On a desktop of its own.** `tools\Run-Tests.ps1 [verify_x ...]` (no names: the whole suite) starts MATLAB on a Win32 desktop that is never shown, so the windows the tests open never come over yours; it gives the run a preferences folder of its own (`%LOCALAPPDATA%\MABR\test_prefdir`), a log, a timeout (`-TimeoutMin`, exit 124) and stops with an ACTION NEEDED block (exit 3) if a native dialog waits for a person. `-Visible` runs on your desktop.
+
 A script passes by returning without throwing, which is the whole contract — `run_all_verifications` needs nothing else from it, and neither does the GUI's **Help ▸ Verification Tests…** window, which discovers the scripts rather than listing them.
 
 Each script is independently runnable. The first run is slow — the parallel pool has to start. Two scripts size that pool to three workers for the compute-worker parts and **skip those parts** where the machine's cluster profile cannot provide them.
@@ -66,6 +68,10 @@ This is the test that protects the core promise of the design: commands are hono
 [tests/verify_online_advance.m](../tests/verify_online_advance.m) — early stopping and intermixing, in three parts. Part A checks the advance predicates in isolation. Part B drives the real `AcqController` in loopback with a **blocked** schedule and the correlation criterion, and asserts the run completes with far fewer sweeps than were scheduled. Part C schedules two stimuli with `shuffled-cycles` and asserts that one continuous intermixed run is de-interleaved back into one `Block` per stimulus ID, each with its full repetition count — and that the armed criterion does *not* fire, since intermixed runs play to completion.
 
 Parts B and C are the only tests that exercise the full stack — controller, engine, worker, ring buffer, extraction, criterion, de-interleaving, finalization, save — in one pass.
+
+### verify_lab_database
+
+The connection to the lab database ([Lab database](Lab-Database.md)), over the client's `FakeBackend` and temporary stores (`mabr.lab.isolate`; never a server). Part A: the door is off with a sentence when the submodule is missing, nothing outside `+mabr/+lab` names `labclient`, the door parses on R2021b, and no path MABR builds includes the client. Part B: a batch records one analysis per session, the results are identical with the database on and off, a file written again replaces the earlier one, nothing is sent while sending is suspended, and Test Mode is not recorded. Part C: the analysis model records after an analysis and at the end of a sitting, never per autosave or on open; a job holds sending; the light and Database… (Ctrl+Shift+D). Part D (needs the pool): a Test Mode schedule holds sending while it runs and records nothing, a real-mode rest is one recording with only what MABR knows, stimulation only is not recorded, an abort rests.
 
 ### verify_loop_mode
 

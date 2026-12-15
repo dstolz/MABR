@@ -13,6 +13,8 @@ git clone --recurse-submodules https://github.com/dstolz/MABR
 # already cloned? →  git submodule update --init
 ```
 
+A third submodule, [CarasLabDB-client](https://github.com/dstolz/CarasLabDB-client) at `external/CarasLabDB-client`, connects MABR to the lab database (optional; see [Lab database](docs/Lab-Database.md)).
+
 granary is the logger: every message MABR prints to the command window and every line of the daily log in `.error_logs/` goes through it. stimgen is optional at runtime; granary is not, and a clone without it launches with a warning and writes no log file.
 
 ## What it does
@@ -77,7 +79,7 @@ abr_analysis/       offline batch pipeline (separate, function-based)
 tests/              no-hardware verification suite
 docs/               documentation
 helpers/            small standalone utilities
-external/           submodules: granary (logging), stimgen (stimuli, optional)
+external/           submodules: granary (logging), stimgen (stimuli, optional), CarasLabDB-client (lab database, optional)
 ```
 
 The acquisition app was rewritten ground-up into the single `+mabr` namespace; the legacy `+abr` package was retired at cutover and is recoverable from git history or the `master` branch. Saved `.abr` files remain compatible with the unchanged offline pipeline, and a test enforces that. [MABR Complete Refactor — Ground-Up Rewrite.md](MABR%20Complete%20Refactor%20—%20Ground-Up%20Rewrite.md) records the design rationale; [CLAUDE.md](CLAUDE.md) is a condensed architecture map.

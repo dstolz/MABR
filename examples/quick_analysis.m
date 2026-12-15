@@ -19,14 +19,15 @@
 % with no disk reads.
 
 %% ------------------------------------------------------------------ PATH
-% The same setup MABRAnalysis.m uses: every subfolder of the toolbox except .git.
+% The same setup MABRAnalysis.m uses: every subfolder of the toolbox except .git
+% (and external/CarasLabDB-client, which is never put on the path by genpath).
 % Adding only the root would leave granary (the logger behind every message MABR
 % prints) off the path, and every run would then print a red logging notice. The
 % root is found from this file's location (it lives in <root>/examples), so it
 % works wherever the toolbox is installed.
 rootDir = fileparts(fileparts(mfilename('fullpath')));
 p = split(string(genpath(rootDir)),pathsep);
-p(p == "" | contains(p,'.git')) = [];
+p(p == "" | contains(p,'.git') | contains(p,'CarasLabDB-client')) = [];
 addpath(char(join(p,pathsep)));
 
 %% ------------------------------------------------------------------ CONFIG

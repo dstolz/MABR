@@ -143,6 +143,9 @@ classdef AcqController < handle
         % Whether start() has run on this controller: what canResume needs to
         % tell "halted with runs left" from "never started".
         Started (1,1) logical = false
+        % What the last rest handed to mabr.lab.recordRecording (the
+        % verification reads it).
+        LastLabInfo = []
         % The worker watchdog's memory (watch_worker): the ring's write head
         % last seen, when it last moved, and how long it may stand still in
         % Acquire before the device is taken for stalled.
@@ -317,6 +320,14 @@ classdef AcqController < handle
         % (stop_timer). liveSnapshot builds only while it is set, so a
         % finished run cannot be served to a puller after the fact.
         LiveLocal (1,1) logical = false
+        % The lab database (mabr.lab): whether a schedule is in flight for it,
+        % what sending was held back with (cleared when the schedule rests, an
+        % error included), when the schedule began, and the .abr files it has
+        % saved since the last rest. See lab_begin / lab_rest.
+        LabOpen  (1,1) logical = false
+        LabBusy  = []
+        LabStart = datetime.empty
+        SavedFiles (1,:) cell = {}
         % Frame pacing (on_live_tick): when the last frame began, in seconds
         % on LiveClock (a tic taken at construction). -Inf = the next poll
         % draws.
@@ -1124,6 +1135,7 @@ classdef AcqController < handle
                 notify(obj,'ScheduleComplete');
                 return
             end
+            obj.lab_begin();
             obj.set_state(mabr.ui.ProgState.PrepBlock);
 
             obj.CurMetrics = struct('numSweeps',0,'numArtifacts',0, ...
@@ -1543,6 +1555,12 @@ classdef AcqController < handle
             for i = 1:numel(files)
                 notify(obj,'BlockSaved',mabr.ui.ProgStateEventData( ...
                     obj.State,struct('file',files{i})));
+            end
+            if obj.LabOpen
+                obj.SavedFiles = [obj.SavedFiles reshape(files,1,[])];
+                % Files of a run finalized after the schedule already rested
+                % (an error ended it first) are recorded with the next rest.
+                if mabr.ui.ProgState.isTerminal(obj.State), obj.lab_rest(); end
             end
             % The alignment verdict goes LAST. Both of the events above write
             % the status line ("Saved ...abr"), so a verdict raised before
@@ -2665,6 +2683,46 @@ classdef AcqController < handle
             if obj.State == s, return; end
             obj.State = s;
             notify(obj,'StateChanged',mabr.ui.ProgStateEventData(s));
+            if obj.LabOpen && mabr.ui.ProgState.isTerminal(s), obj.lab_rest(); end
+        end
+
+        % --- The lab database (mabr.lab) ------------------------------------
+        function lab_begin(obj)
+            % A schedule is in flight: nothing is sent to the lab database
+            % until it rests. Called at the start of every run; the first of
+            % a schedule (Start, Resume, Repeat) takes the hold.
+            if obj.LabOpen, return; end
+            obj.LabOpen  = true;
+            obj.LabStart = datetime('now','TimeZone','local');
+            obj.LabBusy  = mabr.lab.suspend();
+        end
+
+        function lab_rest(obj)
+            % The schedule has come to rest -- finished, stopped, aborted or
+            % failed: the one place MABR tells the lab database about it.
+            % What was saved since the last rest is recorded for its subject
+            % (never in Test Mode, never in stimulation-only mode; the
+            % recording itself refuses those). Never throws, never waits.
+            obj.LabOpen = false;
+            files = obj.SavedFiles;
+            obj.SavedFiles = {};
+            try
+                S = obj.Stimuli.IDs();
+                n = numel(S);
+                more = '';
+                if n > 3, more = ', ...'; end
+                info = struct('Subject',obj.Session.Subject.ID,'Start',obj.LabStart, ...
+                    'Files',{files}, ...
+                    'SampleRate',obj.Config.ADCSampleRate, ...
+                    'Stimulus',sprintf('%d stimuli (%s%s), %s',n,strjoin(S(1:min(3,n)),', '), ...
+                        more,obj.Schedule.strategyLabel()), ...
+                    'Testing',obj.Testing,'StimulationOnly',obj.Schedule.StimulationOnly);
+                obj.LastLabInfo = info;
+                mabr.lab.recordRecording(info);
+            catch me
+                mabr.log.vprintf(2,'Lab database: the session was not recorded (%s).',me.message);
+            end
+            obj.LabBusy = [];
         end
 
         function start_timer(obj)
