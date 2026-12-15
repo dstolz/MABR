@@ -27,6 +27,7 @@ function verify_lab_database()
 
 fprintf('== verify_lab_database ==\n');
 root = fileparts(fileparts(mfilename('fullpath')));
+partE_sender();                          % before the isolate of this test: it needs a sender that runs
 iso = mabr.lab.isolate(); %#ok<NASGU>
 [ok,why] = mabr.lab.available();
 
@@ -63,7 +64,7 @@ undo = onCleanup(@() mabr.lab.available(Reset=true));
 [o2,w2] = mabr.lab.available();
 assert(~o2 && w2 == reason,'the answer was not kept');
 info = struct('Subject','SUBJ-ID-1','Start',datetime('now','TimeZone','local'),'Files',{{which('verify_lab_database')}}, ...
-    'Notes','','SampleRate',12000,'Stimulus','x','Testing',false,'StimulationOnly',false);
+    'SampleRate',12000,'Stimulus','x','Testing',false,'StimulationOnly',false);
 assert(isempty(mabr.lab.suspend()),'suspend with no client gave something to clear');
 assert(~mabr.lab.start([]) && isempty(mabr.lab.lamp([],1,[])),'start/lamp with no client');
 assert(~mabr.lab.recordRecording(info),'a recording was kept with no client');
@@ -197,6 +198,40 @@ assert(height(labclient.Outbox.list(State="pending",Tool="mabr")) == 0,'flush di
 S = struct('TestMode',true,'Files',table(),'Subject',"SUBJ-ID-9001");
 assert(~mabr.lab.recordAnalysis(S,which('verify_lab_database')),'a Test Mode session was recorded');
 fprintf('  PASS Part B3: nothing is sent while sending is suspended; Test Mode is not recorded\n');
+
+% the inputs of an analysis are linked to the recording that registered them
+abr = dir(fullfile(F.Root,'**','*.abr'));
+paths = string(fullfile({abr.folder},{abr.name}));
+mine = contains(paths,"SUBJ-ID-9001");
+assert(any(mine) && any(~mine),'the fixture has .abr files of two subjects');
+info = struct('Subject','SUBJ-ID-9001','Start',datetime('now','TimeZone','local') - minutes(1), ...
+    'Files',{cellstr(paths(mine))},'SampleRate',12000,'Stimulus','fixture','Testing',false,'StimulationOnly',false);
+assert(mabr.lab.recordRecording(info),'the fixture recording was not kept');
+mabr.lab.flush(20);
+rec = fake.Events(end);
+assert(rec.event_type == "recording",'the recording was not sent');
+recArt = fake.Artifacts.artifact_id(fake.Artifacts.produced_by_event_id == rec.event_id);
+assert(numel(recArt) == nnz(mine),'the recording registered %d of %d files',numel(recArt),nnz(mine));
+nEv = numel(fake.Events);
+run();
+mabr.lab.flush(20);
+new = fake.Events(nEv+1:end);
+assert(numel(new) == n,'expected %d analysis events, got %d',n,numel(new));
+linked = 0;  loose = 0;
+for e = new
+    edges = fake.Inputs.artifact_id(fake.Inputs.event_id == e.event_id);
+    unresolved = contains(string(e.attributes),"unresolved_inputs");
+    if e.subject_id == "SUBJ-ID-9001"
+        assert(~isempty(edges) && all(ismember(edges,recArt)) && ~unresolved, ...
+            'an analysis of the recorded subject is not linked to its recording (%d edges, unresolved %d)',numel(edges),unresolved);
+        linked = linked + 1;
+    else
+        assert(isempty(edges) && unresolved,'an analysis of a never recorded .abr must list it as unresolved');
+        loose = loose + 1;
+    end
+end
+assert(linked > 0 && loose > 0,'the fixture should give analyses of both kinds (%d, %d)',linked,loose);
+fprintf('  PASS Part B4: the inputs of %d analyses name the recording''s artifacts; %d of never recorded files are recorded, with them unresolved\n',linked,loose);
 end
 
 function b = oneRecord()
@@ -344,7 +379,7 @@ assert(ev.event_type == "recording" && ev.subject_id == "SUBJ-ID-4242" && d.acqu
     d.modality == "ephys" && d.sample_rate_hz == cfg.ADCSampleRate && d.duration_s > 0 && ~isempty(char(d.stimulus_protocol)), ...
     'the recording event: %s',jsonencode(d));
 assert(~isfield(d,'n_channels') && ~isfield(d,'probe_id'),'a recording says more than MABR knows');
-assert(nnz(endsWith(fake.Artifacts.relative_path,".abr")) == 2,'the two .abr files are the outputs');
+assert(nnz(endsWith(rigPaths(fake,n0),".abr")) == 2,'the two .abr files are the outputs');
 info.StimulationOnly = true;
 assert(~mabr.lab.recordRecording(info),'a stimulation-only session was recorded');
 fprintf('  PASS Part D2: a real-mode session is one recording of its .abr files; stimulation only is not recorded\n');
@@ -359,6 +394,45 @@ ctrl.abort();
 waitState(ctrl,mabr.ui.ProgState.Idle,60);
 assert(~labclient.Sync.suspended(),'sending is still held after an abort');
 fprintf('  PASS Part D3: an abort is a rest, and sending goes on\n');
+
+% two schedules of one session never give two outputs at one path, and the notes journal is no output
+ctrl.Schedule.Repetitions = 6;
+ctrl.Schedule.build();
+ctrl.Schedule.TestingFrameDelay = 0.001;
+ctrl.start();
+waitState(ctrl,mabr.ui.ProgState.SchedComplete,90);
+info2 = ctrl.LastLabInfo;
+assert(~isfield(info2,'Notes'),'the notes journal is handed to the database');
+info2.Testing = false;
+assert(mabr.lab.recordRecording(info2),'the second schedule was not recorded');
+mabr.lab.flush(10);
+p = rigPaths(fake,n0);
+assert(numel(unique(p)) == numel(p) && ~any(endsWith(p,".notes")) && nnz(endsWith(p,".abr")) == 4, ...
+    'two schedules of one session gave %d outputs, %d distinct paths',numel(p),numel(unique(p)));
+fprintf('  PASS Part D4: two schedules of one session never register one path twice; no notes journal\n');
+end
+
+function p = rigPaths(fake,n0)
+% The paths of the files the events of this part (after the first N0) registered.
+mine = [fake.Events(n0+1:end).event_id];
+p = fake.Artifacts.relative_path(ismember(fake.Artifacts.produced_by_event_id,mine));
+end
+
+function partE_sender()
+% A sender that ran before is running again once an isolate is released.
+if ~mabr.lab.available(), return; end
+labclient.Sync.start();
+t = timerfindall('Name','labclient.Sync');
+if isempty(t)
+    fprintf('  SKIPPED Part E: sending is held manual by an isolate outside this test\n');
+    return
+end
+stop = onCleanup(@() labclient.Sync.stop());
+g = mabr.lab.isolate();
+clear g
+t = timerfindall('Name','labclient.Sync');
+assert(~isempty(t) && any(strcmp({t.Running},'on')),'a sender that ran before is not running after an isolate was released');
+fprintf('  PASS Part E: a sender that ran before runs again after isolate is released\n');
 end
 
 function waitState(ctrl,state,timeout)

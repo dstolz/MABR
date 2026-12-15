@@ -3,7 +3,8 @@ function ok = recordAnalysis(S,file)
 %
 %   ok = mabr.lab.recordAnalysis(S,file)   S is the mabr.analysis.Session, FILE
 %   its results file as it was written. The event has the session's .abr files
-%   as inputs, the results file as its output, the settings used (read back
+%   (each with its SHA-256, so the client links them to the recording that
+%   registered them) as inputs, the results file as its output, the settings used (read back
 %   from the file, so they are the ones it holds) as parameters and the MABR
 %   commit as the code version. Called once per finished analysis and at the
 %   end of a sitting of review (mabr.ui.analysis.Model), once per session of
@@ -26,8 +27,7 @@ try
     R = load(char(file),'Provenance','Settings');
     F = S.Files;
     keep = find(F.Include).';
-    ins = arrayfun(@(k) labclient.Bundles.item(string(fullfile(char(F.folder(k)),char(F.fileName(k)))), ...
-        Role="raw",Format="abr"),keep);
+    ins = arrayfun(@(k) input(string(fullfile(char(F.folder(k)),char(F.fileName(k))))),keep);
     if isempty(ins), ins = labclient.Bundles.noItems(); end
     [~,nm,ext] = fileparts(char(file));
     idFile = fullfile(fileparts(char(file)),'.labdb.json');
@@ -47,6 +47,24 @@ try
     remember(idFile,[nm ext],b.bundle_id,out.artifact_id);
 catch me
     mabr.log.vprintf(1,'Lab database: the analysis was not recorded (%s).',me.message);
+end
+end
+
+function it = input(path)
+% An input file with its SHA-256, which is how the client finds the recording
+% that registered it. Hashed in this MATLAB once per path, size and modification
+% time, and only here, when a record is really being made (a batch does not read
+% every file again for each record); a file that cannot be hashed stays unhashed
+% and the client lists it as unresolved.
+persistent known
+if isempty(known), known = containers.Map('KeyType','char','ValueType','char'); end
+it = labclient.Bundles.item(path,Role="raw",Format="abr");
+key = sprintf('%s|%d|%s',char(path),it.bytes,char(it.mtime));
+if isKey(known,key)
+    it.sha256 = string(known(key));
+else
+    h = labclient.Hasher.hashNow(it);
+    if h ~= "", known(key) = char(h); it.sha256 = h; end
 end
 end
 
