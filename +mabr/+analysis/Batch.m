@@ -174,7 +174,7 @@ classdef Batch
             catch
                 % a sink that cancels now has nothing left to cancel
             end
-            mabr.lab.flush(5);      % a batch with no window has no sender running; none while a job is
+            mabr.lab.flush(Budget=5);      % a batch with no window has no sender running; none while a job is
             T = table(items.Key,Status,Seconds,Message,items.ResultsFile,repmat(hash,n,1), ...
                 'VariableNames',{'Key','Status','Seconds','Message','ResultsFile','SettingsHash'});
         end

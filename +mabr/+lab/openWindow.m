@@ -1,9 +1,13 @@
-function openWindow(parent)
-% mabr.lab.openWindow  The Database window (File > Database...), or the reason there is none.
+function openWindow(opts)
+% mabr.lab.openWindow  The Database window (File > Lab Database...), or the reason there is none.
 %
-%   mabr.lab.openWindow(parentFigure)   opens the labclient settings window,
+%   mabr.lab.openWindow(Parent=fig)   opens the labclient settings window,
 %   at the place it was last left (mabr.ui.WindowPos, name 'Database'). When
 %   the client is not available it says why instead. Never throws.
+arguments
+    opts.Parent = []
+end
+parent = opts.Parent;
 try
     [ok,why] = mabr.lab.available();
     if ~ok
@@ -14,7 +18,7 @@ try
         end
         return
     end
-    mabr.lab.start(parent);
+    mabr.lab.start(Parent=parent);
     p = labclient.Panel.open(Parent=parent);
     f = p.Fig;
     if ~isappdata(f,'MABRPositioned')

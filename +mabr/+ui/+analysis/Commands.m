@@ -280,7 +280,7 @@ classdef Commands
             add("file.export","e","control","","global","app",false,"Export…","","AnalysisMenuExport");
             add("file.exportAgain","e","control+shift","","global","model",false,"Export again","","AnalysisMenuExportAgain");
             add("file.exportScript","","","","global","model",false,"Export analysis script…","","AnalysisMenuExportScript");
-            add("file.database","d","control+shift","","global","app",false,"Database (lab database window)…","","AnalysisMenuDatabase");
+            add("file.database","d","control+shift","","global","app",false,"Lab Database…","","AnalysisMenuDatabase");
             add("edit.undo","z","control","","global","model",false,"Undo","","AnalysisMenuUndo");
             add("edit.redo","y","control","","global","model",false,"Redo","","AnalysisMenuRedo");
             add("edit.redo","z","control+shift","","global","model",false,"Redo","","AnalysisMenuRedo");
