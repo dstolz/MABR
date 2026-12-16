@@ -910,8 +910,8 @@ classdef AnalysisApp < handle
             w.ButtonPushedFcn = app.cb(@(~,~) app.activateTab("Session"));
             app.H.StatusText = s;
             app.H.StatusWarnings = w;
-            % the lab database's light (mabr.lab), when its client is available
-            if ~isempty(mabr.lab.lamp(g,3,app.Figure)), g.ColumnWidth = {'1x',120,190}; end
+            % the lab database's lamp (mabr.lab), a grey button without its client
+            if ~isempty(mabr.lab.lamp(g,Row=1,Column=3,Parent=app.Figure)), g.ColumnWidth = {'1x',120,190}; end
         end
 
         function buildBrowser(app)
@@ -945,7 +945,7 @@ classdef AnalysisApp < handle
             app.item(m,T("Export Again","file.exportAgain"),'AnalysisMenuExportAgain',@() app.Model.exportAgain());
             app.item(m,"Export Figure…",'AnalysisMenuExportFigure',@() app.openDialog("figureExport"));
             app.item(m,"Export Analysis Script…",'AnalysisMenuExportScript',@() app.exportScript());
-            app.item(m,T("Database…","file.database"),'AnalysisMenuDatabase',@() mabr.lab.openWindow(app.Figure),true);
+            app.item(m,T("Lab Database…","file.database"),'AnalysisMenuDatabase',@() mabr.lab.openWindow(Parent=app.Figure),true);
             app.item(m,"Close",'AnalysisMenuClose',@() app.close(),true);
 
             m = uimenu(f,'Text','&Edit','Tag','AnalysisTopMenuEdit');
@@ -1728,7 +1728,7 @@ classdef AnalysisApp < handle
                 case "file.export",      app.openDialog("export");
                 case "file.exportAgain", m.exportAgain();
                 case "file.exportScript", app.exportScript();
-                case "file.database",    mabr.lab.openWindow(app.Figure);
+                case "file.database",    mabr.lab.openWindow(Parent=app.Figure);
                 case "edit.undo",        m.undo();
                 case "edit.redo",        m.redo();
                 case "edit.note",        app.openNote();

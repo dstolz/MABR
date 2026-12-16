@@ -276,4 +276,5 @@ Before changing anything about it, read `external/CarasLabDB-client/INTEGRATING.
 - Two records: `recording` when an acquisition schedule rests (`AcqController.lab_rest`, never in Test Mode or stimulation-only mode) and `analysis` when a results file has been written by a finished analysis, a batch session or the end of a sitting of review, never per autosave. Ids of a results file's last record are kept in `.labdb.json` next to the results file. See `docs/Lab-Database.md`.
 - Never edit files under `external/CarasLabDB-client`. A missing feature is a
   pull request there; then move the submodule.
+- The door, the lamp, the menu entry, the wording and the records follow "One shape for every program" in `INTEGRATING.md`, so every lab program looks and reads alike.
 - Tests: `tests/verify_lab_database.m` (FakeBackend, `mabr.lab.isolate`); run them with `tools\Run-Tests.ps1` (hidden desktop). Run `python external/CarasLabDB-client/tools/check_integration.py .` before you finish.

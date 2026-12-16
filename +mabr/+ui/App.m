@@ -794,11 +794,11 @@ classdef App < handle
             % The lab database's own window (mabr.lab): server, login, what
             % waits to be sent. Not a config control: it touches nothing of
             % a run, and nothing is sent while a schedule runs.
-            uimenu(app.FileMenu,'Text','Database…', ...
+            uimenu(app.FileMenu,'Text','Lab Database…', ...
                 'Separator','on', ...
                 'Tooltip',['Set up the lab database on this computer and see what ' ...
                            'waits to be sent. Nothing is sent while a schedule runs.'], ...
-                'MenuSelectedFcn',@(~,~) mabr.lab.openWindow(app.UIFigure));
+                'MenuSelectedFcn',@(~,~) mabr.lab.openWindow(Parent=app.UIFigure));
 
             app.SettingsMenu = uimenu(app.UIFigure,'Text','&Settings');
             app.AudioMenuItem = uimenu(app.SettingsMenu,'Text','Audio Device (ASIO)…', ...
@@ -934,14 +934,14 @@ classdef App < handle
             app.buildRunPanel(6);
             app.buildRigStrip(5);
 
-            % The status line, and beside it the lab database's light when
-            % that client is available (mabr.lab.lamp).
+            % The status line, and at its right end the lab database's lamp
+            % (mabr.lab.lamp; a grey button saying so without the client).
             strip = uigridlayout(app.Grid,[1 2],'ColumnWidth',{'1x',0},'Padding',[0 0 0 0], ...
                 'ColumnSpacing',4);
             strip.Layout.Row = 7; strip.Layout.Column = 1;
             app.StatusLabel = uilabel(strip,'Text','Ready.','FontColor',[0.3 0.3 0.3]);
             app.StatusLabel.Layout.Row = 1; app.StatusLabel.Layout.Column = 1;
-            if ~isempty(mabr.lab.lamp(strip,2,app.UIFigure))
+            if ~isempty(mabr.lab.lamp(strip,Row=1,Column=2,Parent=app.UIFigure))
                 strip.ColumnWidth = {'1x',190};
             end
         end

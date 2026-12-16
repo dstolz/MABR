@@ -67,11 +67,16 @@ assert(~o2 && w2 == reason,'the answer was not kept');
 info = struct('Subject','SUBJ-ID-1','Start',datetime('now','TimeZone','local'),'Files',{{which('verify_lab_database')}}, ...
     'SampleRate',12000,'Stimulus','x','Testing',false,'StimulationOnly',false);
 assert(isempty(mabr.lab.suspend()),'suspend with no client gave something to clear');
-assert(~mabr.lab.start([]) && isempty(mabr.lab.lamp([],1,[])),'start/lamp with no client');
+assert(~mabr.lab.start() && isempty(mabr.lab.lamp([])),'start/lamp with no client');
+f0 = uifigure('Visible','off');
+b0 = mabr.lab.lamp(uigridlayout(f0,[1 1]));          % the lamp's place says the database is not available, and why
+assert(isa(b0,'matlab.ui.control.Button') && string(b0.Text) == "Database: not available" && ...
+    contains(string(b0.Tooltip),"git submodule update --init"),'with no client the lamp''s place must say so and why');
+delete(f0);
 assert(~mabr.lab.recordRecording(info),'a recording was kept with no client');
 assert(~mabr.lab.recordAnalysis(struct('TestMode',false),which('verify_lab_database')),'an analysis was kept with no client');
-mabr.lab.flush(1);
-mabr.lab.openWindow([]);                  % says why in the log; opens nothing
+mabr.lab.flush(Budget=1);
+mabr.lab.openWindow();                    % says why in the log; opens nothing
 clear undo
 [o3,~] = mabr.lab.available(Reset=true);
 assert(o3 == ok,'Reset did not bring back the real answer');
@@ -189,10 +194,10 @@ fprintf('  PASS Part B2: the results written again replace the files recorded be
 % nothing is sent while a job runs: flush does nothing while suspended
 busy = mabr.lab.suspend();
 labclient.Outbox.put(oneRecord());
-mabr.lab.flush(2);
+mabr.lab.flush(Budget=2);
 assert(height(labclient.Outbox.list(State="pending",Tool="mabr")) == 1,'flush sent while sending was suspended');
 clear busy
-mabr.lab.flush(5);
+mabr.lab.flush(Budget=5);
 assert(height(labclient.Outbox.list(State="pending",Tool="mabr")) == 0,'flush did not send once released');
 
 % Test Mode is never recorded
@@ -208,14 +213,14 @@ assert(any(mine) && any(~mine),'the fixture has .abr files of two subjects');
 info = struct('Subject','SUBJ-ID-9001','Start',datetime('now','TimeZone','local') - minutes(1), ...
     'Files',{cellstr(paths(mine))},'SampleRate',12000,'Stimulus','fixture','Testing',false,'StimulationOnly',false);
 assert(mabr.lab.recordRecording(info),'the fixture recording was not kept');
-mabr.lab.flush(20);
+mabr.lab.flush(Budget=20);
 rec = fake.Events(end);
 assert(rec.event_type == "recording",'the recording was not sent');
 recArt = fake.Artifacts.artifact_id(fake.Artifacts.produced_by_event_id == rec.event_id);
 assert(numel(recArt) == nnz(mine),'the recording registered %d of %d files',numel(recArt),nnz(mine));
 nEv = numel(fake.Events);
 run();
-mabr.lab.flush(20);
+mabr.lab.flush(Budget=20);
 new = fake.Events(nEv+1:end);
 assert(numel(new) == n,'expected %d analysis events, got %d',n,numel(new));
 linked = 0;  loose = 0;
@@ -268,7 +273,7 @@ for c = 1:2
         'Files',table(true(2,1),repmat(string(folder),2,1),names,'VariableNames',{'Include','folder','fileName'}));
     n0 = numel(fake.Events);
     assert(mabr.lab.recordAnalysis(S,file),'the analysis of case %d was not kept',c);
-    mabr.lab.flush(10);
+    mabr.lab.flush(Budget=10);
     assert(numel(fake.Events) == n0 + 1,'the analysis of case %d was not sent',c);
     assert(fake.Events(end).subject_id == want(c),'case %d names the subject %s, not %s', ...
         c,string(fake.Events(end).subject_id),want(c));
@@ -345,7 +350,7 @@ m.flush();
 assert(count() == 1,'an autosave was recorded (%d records)',count());
 m.closeSession();
 assert(count() == 2,'the end of the sitting should record once more (%d records)',count());
-mabr.lab.flush(10);
+mabr.lab.flush(Budget=10);
 assert(numel(fake.Events) - n0 == 2 && any(fake.Dispositions.disposition == "replaced"), ...
     'the second record should replace the first version of the results file');
 fprintf('  PASS Part C1: open writes nothing; an analysis is one record, autosaves none, the end of a sitting one that replaces\n');
@@ -358,7 +363,7 @@ closer = mabrtest.OfflineFixture.closer(app,F); %#ok<NASGU>
 f = app.Figure;
 assert(~isempty(findall(f,'Tag','LabClientLamp')),'the analysis window has no database light');
 mi = findall(f,'Tag','AnalysisMenuDatabase');
-assert(isscalar(mi) && contains(string(mi.Text),"Database") && contains(string(mi.Text),"Ctrl+Shift+D"),'the Database... menu entry');
+assert(isscalar(mi) && contains(string(mi.Text),"Database") && contains(string(mi.Text),"Ctrl+Shift+D"),'the Lab Database... menu entry');
 assert(mabr.ui.analysis.Commands.keyText("file.database") == "Ctrl+Shift+D",'the key of Database...');
 app.runCommand("file.database");
 panel = labclient.Panel.open(Visible=false);
@@ -413,7 +418,7 @@ fprintf('  PASS Part D1: a Test Mode schedule holds sending while it runs, relea
 info.Testing = false;
 assert(mabr.lab.recordRecording(info),'the session was not recorded');
 assert(height(labclient.Outbox.list(State="pending",Tool="mabr")) == 1,'expected one record waiting');
-mabr.lab.flush(10);
+mabr.lab.flush(Budget=10);
 assert(numel(fake.Events) == n0 + 1,'the recording was not sent');
 ev = fake.Events(end);
 d = ev.detail;
@@ -447,7 +452,7 @@ info2 = ctrl.LastLabInfo;
 assert(~isfield(info2,'Notes'),'the notes journal is handed to the database');
 info2.Testing = false;
 assert(mabr.lab.recordRecording(info2),'the second schedule was not recorded');
-mabr.lab.flush(10);
+mabr.lab.flush(Budget=10);
 p = rigPaths(fake,n0);
 assert(numel(unique(p)) == numel(p) && ~any(endsWith(p,".notes")) && nnz(endsWith(p,".abr")) == 4, ...
     'two schedules of one session gave %d outputs, %d distinct paths',numel(p),numel(unique(p)));
