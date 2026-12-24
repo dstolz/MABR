@@ -945,7 +945,7 @@ classdef AnalysisApp < handle
             app.item(m,T("Export Again","file.exportAgain"),'AnalysisMenuExportAgain',@() app.Model.exportAgain());
             app.item(m,"Export Figure…",'AnalysisMenuExportFigure',@() app.openDialog("figureExport"));
             app.item(m,"Export Analysis Script…",'AnalysisMenuExportScript',@() app.exportScript());
-            app.item(m,T("Lab Database…","file.database"),'AnalysisMenuDatabase',@() mabr.lab.openWindow(Parent=app.Figure),true);
+            app.item(m,T("Lab Database...","file.database"),'AnalysisMenuDatabase',@() mabr.lab.openWindow(Parent=app.Figure),true);
             app.item(m,"Close",'AnalysisMenuClose',@() app.close(),true);
 
             m = uimenu(f,'Text','&Edit','Tag','AnalysisTopMenuEdit');

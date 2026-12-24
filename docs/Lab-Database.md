@@ -49,7 +49,7 @@ not recorded afterwards: analyse or save the session again with it on.
 
 The lamp, a small button at the right end of the status line of both windows,
 shows the state (off, connected, offline, attention) and what waits to be sent.
-Click it, or use **File ▸ Lab Database…** (analysis window: Ctrl+Shift+D), to
+Click it, or use **File ▸ Lab Database...** (analysis window: Ctrl+Shift+D), to
 open the Database window and set up the server, login and storage roots once for
 this computer. Every lab program on the computer shares that setup.
 
@@ -85,7 +85,7 @@ computer, not sent and not lost; the Database window gives the reason.
 The client needs MATLAB R2024b or later with the Database Toolbox, and the
 submodule checked out. Without one of them the lamp's place holds a grey button,
 **Database: not available**, whose tooltip and click say why, and
-**File ▸ Lab Database…** says the same. Nothing else changes.
+**File ▸ Lab Database...** says the same. Nothing else changes.
 
 ## For developers
 
