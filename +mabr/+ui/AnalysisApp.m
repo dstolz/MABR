@@ -1006,6 +1006,12 @@ classdef AnalysisApp < handle
             app.item(m,"Glossary…",'AnalysisMenuGlossary',@() app.showGlossary());
             app.item(m,"Analysis App Guide",'AnalysisMenuGuide',@() app.openGuide(""));
             app.item(m,"Threshold Methods",'AnalysisMenuMethods',@() app.openGuide("threshold-methods"));
+            app.item(m,"Lab Database Help",'AnalysisMenuLabHelp', ...
+                @() mabr.lab.openHelp('page',Parent=app.Figure),true);
+            app.item(m,"Help: the lamp",'AnalysisMenuLabLamp', ...
+                @() mabr.lab.openHelp('lamp',Parent=app.Figure));
+            app.item(m,"Help: the Database window",'AnalysisMenuLabWindow', ...
+                @() mabr.lab.openHelp('database_window',Parent=app.Figure));
             app.item(m,"Open Log Folder",'AnalysisMenuLog',@() app.openLogFolder(),true);
             app.item(m,"Verification Tests…",'AnalysisMenuTests',@() app.openTests());
         end

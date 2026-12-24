@@ -22,7 +22,9 @@ try
     p = labclient.Panel.open(Parent=parent);
     f = p.Fig;
     if ~isappdata(f,'MABRPositioned')
-        mabr.ui.WindowPos.restore(f,'Database',f.Position);
+        % (never smaller than the client opens it: a size remembered from an
+        % older client would cut its buttons off)
+        mabr.ui.WindowPos.restore(f,'Database',f.Position,f.Position(3:4));
         setappdata(f,'MABRPositioned',true);
         addlistener(f,'ObjectBeingDestroyed',@(s,~) mabr.ui.WindowPos.remember(s,'Database'));
     end

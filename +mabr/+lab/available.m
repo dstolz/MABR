@@ -8,7 +8,7 @@ function [ok,why] = available(opts)
 %
 %   This is the one place the client is loaded: through useLabClient in the
 %   submodule, never through the path MABR.m builds (which leaves the
-%   submodule out). The package mabr.lab is MABR's only door to the lab
+%   submodule out), and MABR is registered with it here. The package mabr.lab is MABR's only door to the lab
 %   database; nothing else in MABR names labclient.
 %
 %   Name=Value (tests): Folder=ROOT looks in another program root and keeps
@@ -42,7 +42,8 @@ try
         folder = fullfile(root,'external','CarasLabDB-client');
         if isfile(fullfile(folder,'useLabClient.m'))
             addpath(folder);
-            [ok,why] = useLabClient(10);
+            [ok,why] = useLabClient(23);
+            if ok, register(); end          % so that flush alone sends what waits
         else
             why = "The lab database client is missing: run git submodule update --init.";
         end

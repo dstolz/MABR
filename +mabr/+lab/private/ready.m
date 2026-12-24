@@ -4,7 +4,7 @@ function tf = ready()
 tf = false;
 try
     if ~mabr.lab.available(), return; end
-    labclient.Sync.registerTool("mabr");
+    register();
     tf = labclient.Sync.enabled();
 catch me
     mabr.log.vprintf(2,'Lab database: not ready (%s).',me.message);
