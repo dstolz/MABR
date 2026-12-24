@@ -19,10 +19,15 @@ function ok = recordAnalysis(S,file)
 %   record for a person, it is never made to fit.
 %
 %   A file written again replaces the version recorded before. To say which,
-%   the ids of the last record of each results file are kept in
-%   .labdb.json beside it, written whole to a temporary file and
+%   the ids and the SHA-256 of the last record of each results file are kept
+%   in .labdb.json beside it, written whole to a temporary file and
 %   renamed into place, and only here: opening a folder writes nothing. The
-%   new record is sent after the one it replaces.
+%   new record is sent after the one it replaces. The same bytes are the same
+%   file, recorded already: it keeps its artifact id, nothing new is put in
+%   the outbox, and OK is true (false when a person discarded that record).
+%
+%   The code version is the commit the results file names, with -dirty only
+%   when MABR's files are at that commit now, with uncommitted changes.
 %
 %   Nothing here changes a result or waits for the database. Never throws.
 %
@@ -31,28 +36,37 @@ ok = false;
 try
     file = string(file);
     if S.TestMode || ~isfile(file) || ~ready(), return; end
+    [~,nm,ext] = fileparts(char(file));
+    idFile = fullfile(fileparts(char(file)),'.labdb.json');
+    before = recorded(idFile,[nm ext]);
+    out = labclient.Bundles.item(file,Role="derived",Format="mat");
+    out.sha256 = labclient.Hasher.hashNow(out);
+    if out.sha256 ~= "" && out.sha256 == before.sha256
+        % These bytes are recorded already. No new record: under a new event id
+        % it would be a second analysis of one file, and under the old one
+        % (another time, no Replaces) the database would refuse it, or a record
+        % still waiting would lose what it replaces.
+        ok = labclient.Outbox.stateOf(before.event_id) ~= "discarded";
+        return
+    end
     R = load(char(file),'Provenance','Settings');
     F = S.Files;
     keep = find(F.Include).';
     paths = arrayfun(@(k) string(fullfile(char(F.folder(k)),char(F.fileName(k)))),keep);
     ins = arrayfun(@input,paths);
     if isempty(ins), ins = labclient.Bundles.noItems(); end
-    [~,nm,ext] = fileparts(char(file));
-    idFile = fullfile(fileparts(char(file)),'.labdb.json');
-    before = recorded(idFile,[nm ext]);
-    out = labclient.Bundles.item(file,Role="derived",Format="mat", ...
-        ArtifactId=labclient.Bundles.newId(),Replaces=before.artifact_id);
-    out.sha256 = labclient.Hasher.hashNow(out);
+    out.artifact_id = labclient.Bundles.newId();
+    out.replaces = before.artifact_id;
     after = strings(1,0);
     if before.event_id ~= "", after = before.event_id; end
     detail = struct("pipeline_name","mabr/offline_analysis","status","succeeded", ...
-        "code_version",string(R.Provenance.MABRVersion),"parameters",R.Settings);
+        "code_version",codeVersion(R.Provenance.MABRVersion),"parameters",R.Settings);
     b = labclient.Bundles.event(Tool="mabr",EventId=labclient.Bundles.newId(), ...
         EventType="analysis",SubjectId=subjectOf(S,paths),OccurredAt=labclient.Bundles.now(), ...
         Detail=detail,Inputs=ins,Outputs=out,After=after);
     labclient.Outbox.put(labclient.Bundles.seal(b));
     ok = true;
-    remember(idFile,[nm ext],b.bundle_id,out.artifact_id);
+    remember(idFile,[nm ext],b.bundle_id,out.artifact_id,out.sha256);
 catch me
     mabr.log.vprintf(1,'Lab database: the analysis was not recorded (%s).',me.message);
 end
@@ -114,33 +128,48 @@ c = v{1};  raw = v{2};
 end
 
 function r = recorded(idFile,name)
-% The ids kept for results file NAME: event_id and artifact_id, "" for none.
-r = struct("event_id","","artifact_id","");
-if ~isfile(idFile), return; end
+% What is kept for results file NAME: event_id, artifact_id and sha256, "" for none.
+r = struct("event_id","","artifact_id","","sha256","");
 try
-    L = jsondecode(fileread(idFile));
+    L = rows(idFile);
     for k = 1:numel(L)
         if strcmp(L(k).file,name)
-            r = struct("event_id",string(L(k).event_id),"artifact_id",string(L(k).artifact_id));
+            r = struct("event_id",string(L(k).event_id),"artifact_id",string(L(k).artifact_id), ...
+                "sha256",string(L(k).sha256));
         end
     end
 catch
 end
 end
 
-function remember(idFile,name,eventId,artifactId)
+function L = rows(idFile)
+% The rows of IDFILE, all with the same fields: a row written before sha256 was
+% kept gets an empty one (jsondecode gives a cell when the rows differ).
+L = struct("file",{},"event_id",{},"artifact_id",{},"sha256",{});
+if ~isfile(idFile), return; end
+x = jsondecode(fileread(idFile));
+if ~iscell(x), x = num2cell(x); end
+for k = 1:numel(x)
+    row = struct("file",'',"event_id",'',"artifact_id",'',"sha256",'');
+    for f = string(fieldnames(row)).'
+        if isfield(x{k},f), row.(f) = x{k}.(f); end
+    end
+    L(end+1) = row; %#ok<AGROW>
+end
+end
+
+function remember(idFile,name,eventId,artifactId,sha256)
 % Keep the ids of the record just made, replacing those of the file's last one.
 % A folder that cannot be written costs only the "replaces" of the next record.
 try
-    L = struct("file",{},"event_id",{},"artifact_id",{});
-    if isfile(idFile)
-        try
-            L = jsondecode(fileread(idFile));
-            L = L(~strcmp({L.file},name));
-        catch
-        end
+    L = struct("file",{},"event_id",{},"artifact_id",{},"sha256",{});
+    try
+        L = rows(idFile);
+        L = L(~strcmp({L.file},name));
+    catch
     end
-    L(end+1) = struct("file",name,"event_id",char(eventId),"artifact_id",char(artifactId));
+    L(end+1) = struct("file",name,"event_id",char(eventId),"artifact_id",char(artifactId), ...
+        "sha256",char(sha256));
     tmp = [idFile '.tmp-' num2str(feature('getpid'))];
     fid = fopen(tmp,'w','n','UTF-8');
     if fid < 0, error('cannot write %s',tmp); end

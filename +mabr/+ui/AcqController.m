@@ -326,6 +326,9 @@ classdef AcqController < handle
         % saved since the last rest. See lab_begin / lab_rest.
         LabOpen  (1,1) logical = false
         LabBusy  = []
+        % ... and what holds sending back while the input monitor streams
+        % (startMonitor, cleared by end_monitor).
+        MonitorBusy = []
         LabStart = datetime.empty
         SavedFiles (1,:) cell = {}
         % Frame pacing (on_live_tick): when the last frame began, in seconds
@@ -559,6 +562,7 @@ classdef AcqController < handle
             try, delete(obj.LivePlot);   end %#ok<TRYNC>
             try, delete(obj.Compute);    end %#ok<TRYNC>
             try, delete(obj.Engine);     end %#ok<TRYNC>
+            obj.LabBusy = [];  obj.MonitorBusy = [];   % nothing streams any more
         end
 
         function waitUntilReady(obj,timeout)
@@ -696,6 +700,10 @@ classdef AcqController < handle
                 'The previous run is still being finalized; try again in a moment.');
             obj.LastErrorMessage = '';
             obj.Started = true;
+            % Nothing is sent to the lab database while the self-test streams,
+            % before the first run takes its own hold (lab_begin): held until
+            % this returns, an error included. Holds are counted.
+            labHold = mabr.lab.suspend(); %#ok<NASGU>
             % A schedule owns the device: the input monitor gives it up
             % first, and is waited for, so its last lap is over before the
             % self-test or the first run is prepared behind it.
@@ -814,7 +822,11 @@ classdef AcqController < handle
             obj.MonitorError  = '';
             obj.Monitoring    = true;
             obj.Engine.setRole('acquisition');
+            % Nothing is sent to the lab database while the device streams. A
+            % local until the lap is under way, so an error here releases it.
+            labHold = mabr.lab.suspend();
             obj.arm_monitor();
+            if obj.Monitoring, obj.MonitorBusy = labHold; end
             mabr.log.vprintf(1,'Input monitor started (%s laps, nothing played, nothing saved).', ...
                 durationWords(N/fs));
             notify(obj,'MonitorChanged');
@@ -2677,6 +2689,7 @@ classdef AcqController < handle
             obj.MonitorWanted = false;
             obj.MonitorSpec   = [];
             obj.MonitorError  = why;
+            obj.MonitorBusy   = [];     % the lab database may be sent to again
             if isempty(why)
                 mabr.log.vprintf(1,'Input monitor stopped.');
             end
@@ -2716,7 +2729,12 @@ classdef AcqController < handle
                 n = numel(S);
                 more = '';
                 if n > 3, more = ', ...'; end
+                % A recording is filed under its session folder; '' when the
+                % files went straight into the (shared) Output folder.
+                folder = char(obj.Session.folderFor());
+                if strcmp(folder,obj.Session.OutputPath), folder = ''; end
                 info = struct('Subject',obj.Session.Subject.ID,'Start',obj.LabStart, ...
+                    'Folder',folder, ...
                     'Files',{files}, ...
                     'SampleRate',obj.Config.ADCSampleRate, ...
                     'Stimulus',sprintf('%d stimuli (%s%s), %s',n,strjoin(S(1:min(3,n)),', '), ...

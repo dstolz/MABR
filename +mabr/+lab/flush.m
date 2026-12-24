@@ -9,7 +9,11 @@ arguments
     opts.Budget (1,1) double {mustBeNonnegative} = 5
 end
 try
-    if mabr.lab.available() && labclient.Sync.enabled() && ~labclient.Sync.suspended()
+    if ~mabr.lab.available()
+        mabr.log.vprintf(2,'Lab database: nothing was sent (the client is not available).');
+    elseif labclient.Sync.suspended()
+        mabr.log.vprintf(2,'Lab database: nothing was sent (sending is suspended).');
+    elseif labclient.Sync.enabled()
         labclient.Sync.flush(Budget=opts.Budget);
     end
 catch me

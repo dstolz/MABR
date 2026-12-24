@@ -9,15 +9,21 @@ function verify_lab_database()
 %   Part B  an analysis (no pool): a batch records one analysis event per
 %           session, sends them when no job runs, and the results are the
 %           same with the database on and off; a file written again replaces
-%           the version recorded before; Test Mode sessions are not recorded;
-%           the subject is the Subject ID as typed at acquisition.
+%           the version recorded before, and the same bytes keep their artifact
+%           id; Test Mode sessions are not recorded;
+%           the subject is the Subject ID as typed at acquisition; a recording
+%           is one session, of its session folder; with no folder of its own, or
+%           in another subject's, it is not recorded; an unknown subject
+%           holds it until a person assigns one.
 %   Part C  the analysis model: opening writes nothing, an analysis is one
 %           record, autosaves are none, the end of a sitting is one more; a
-%           job suspends sending; the Database... menu entry and the light.
+%           job suspends sending; the Database... menu entry and the light; the
+%           client's help pages.
 %   Part D  acquisition (needs the Parallel Computing Toolbox, no hardware): a
 %           Test Mode schedule holds sending while it runs, releases it at
 %           rest, and records nothing; the same session in a real mode is
-%           recorded once, with what MABR knows; stimulation only is not.
+%           recorded once, with what MABR knows; stimulation only is not. The
+%           input monitor holds sending while it streams.
 %
 %   No server: the client's fake backend and temporary stores stand in
 %   (mabr.lab.isolate); nothing of this computer's settings is read.
@@ -42,6 +48,7 @@ fake = labclient.FakeBackend();
 stand = labclient.DB.useBackend(@() fake); %#ok<NASGU>
 partB_batch(fake);
 partC_model(fake);
+partC3_help();
 if license('test','Distrib_Computing_Toolbox')
     partD_acquisition(fake);
 else
@@ -64,7 +71,7 @@ mabr.lab.available(Folder=empty,Remember=true);
 undo = onCleanup(@() mabr.lab.available(Reset=true));
 [o2,w2] = mabr.lab.available();
 assert(~o2 && w2 == reason,'the answer was not kept');
-info = struct('Subject','SUBJ-ID-1','Start',datetime('now','TimeZone','local'),'Files',{{which('verify_lab_database')}}, ...
+info = struct('Subject','SUBJ-ID-1','Start',datetime('now','TimeZone','local'),'Folder',tempdir,'Files',{{which('verify_lab_database')}}, ...
     'SampleRate',12000,'Stimulus','x','Testing',false,'StimulationOnly',false);
 assert(isempty(mabr.lab.suspend()),'suspend with no client gave something to clear');
 assert(~mabr.lab.start() && isempty(mabr.lab.lamp([])),'start/lamp with no client');
@@ -205,17 +212,28 @@ S = struct('TestMode',true,'Files',table(),'Subject',"SUBJ-ID-9001");
 assert(~mabr.lab.recordAnalysis(S,which('verify_lab_database')),'a Test Mode session was recorded');
 fprintf('  PASS Part B3: nothing is sent while sending is suspended; Test Mode is not recorded\n');
 
+% loading the client registers MABR, hooks included: flush alone then sends
+labclient.Sync.unregisterTool("mabr");
+mabr.lab.available(Reset=true);
+assert(labclient.Sync.hasHooks("mabr"),'available() did not register MABR with its hooks');
+
 % the inputs of an analysis are linked to the recording that registered them
 abr = dir(fullfile(F.Root,'**','*.abr'));
 paths = string(fullfile({abr.folder},{abr.name}));
 mine = contains(paths,"SUBJ-ID-9001");
 assert(any(mine) && any(~mine),'the fixture has .abr files of two subjects');
 info = struct('Subject','SUBJ-ID-9001','Start',datetime('now','TimeZone','local') - minutes(1), ...
-    'Files',{cellstr(paths(mine))},'SampleRate',12000,'Stimulus','fixture','Testing',false,'StimulationOnly',false);
+    'Folder',char(fullfile(F.Root,'SUBJ-ID-9001')),'Files',{cellstr(paths(mine))},'SampleRate',12000,'Stimulus','fixture','Testing',false,'StimulationOnly',false);
 assert(mabr.lab.recordRecording(info),'the fixture recording was not kept');
 mabr.lab.flush(Budget=20);
 rec = fake.Events(end);
 assert(rec.event_type == "recording",'the recording was not sent');
+assert(height(fake.Sessions) == 1 && fake.Sessions.subject_id(1) == "SUBJ-ID-9001" && ...
+    fake.Sessions.relative_path(1) == "SUBJ-ID-9001" && rec.session_id == fake.Sessions.session_id(1) && ...
+    rec.subject_id == "SUBJ-ID-9001",'the recording is not one session, of its folder and its subject');
+kept = sessionJson(info.Folder);
+assert(string(kept.session_id) == rec.session_id && string(kept.subject) == "SUBJ-ID-9001" && ...
+    isequal(string(kept.recording_event_ids),rec.event_id),'the session file: %s',jsonencode(kept));
 recArt = fake.Artifacts.artifact_id(fake.Artifacts.produced_by_event_id == rec.event_id);
 assert(numel(recArt) == nnz(mine),'the recording registered %d of %d files',numel(recArt),nnz(mine));
 nEv = numel(fake.Events);
@@ -239,6 +257,108 @@ end
 assert(linked > 0 && loose > 0,'the fixture should give analyses of both kinds (%d, %d)',linked,loose);
 fprintf('  PASS Part B4: the inputs of %d analyses name the recording''s artifacts; %d of never recorded files are recorded, with them unresolved\n',linked,loose);
 partB5_subject(fake,F,paths(mine));
+partB6_folder(fake,F);
+partB7_same(fake,F,paths(find(mine,1)));
+end
+
+function partB7_same(fake,F,abr)
+% A results file is compared by its bytes: the same bytes are the same file.
+world(fake,["SUBJ-ID-9001","SUBJ-ID-9002"],["data" "results"],[F.Root F.ResultsFolder],true);
+d = dir(fullfile(F.ResultsFolder,'**','*.mat'));
+d = d(~strcmp({d.name},'project.mat') & ~contains({d.folder},'.history') & ~contains({d.folder},'logs'));
+out = fullfile(F.ResultsFolder,'same_bytes');
+mkdir(out);
+file = fullfile(out,d(1).name);
+copyfile(fullfile(d(1).folder,d(1).name),file);
+marker = 1;
+save(file,'marker','-append');                       % bytes no other part has recorded
+[folder,nm,ext] = fileparts(char(abr));
+S = struct('TestMode',false,'Subject',"SUBJ-ID-9001", ...
+    'Files',table(true,string(folder),string([nm ext]),'VariableNames',{'Include','folder','fileName'}));
+kept = @() jsondecode(fileread(fullfile(out,'.labdb.json')));
+replaced = @() nnz(fake.Dispositions.disposition == "replaced");
+n0 = numel(fake.Events);
+assert(mabr.lab.recordAnalysis(S,file),'the results file was not recorded');
+mabr.lab.flush(Budget=10);
+first = kept();
+r0 = replaced();
+assert(numel(fake.Events) == n0 + 1 && strlength(string(first.sha256)) == 64,'the SHA-256 was not kept');
+assert(mabr.lab.recordAnalysis(S,file),'the same bytes should count as recorded');
+mabr.lab.flush(Budget=10);
+assert(numel(fake.Events) == n0 + 1 && replaced() == r0 && isequal(kept(),first), ...
+    'the same bytes recorded again must keep the artifact id and replace nothing');
+marker = 2;
+save(file,'marker','-append');
+assert(mabr.lab.recordAnalysis(S,file),'the changed results file was not recorded');
+mabr.lab.flush(Budget=10);
+second = kept();
+assert(numel(fake.Events) == n0 + 2 && replaced() == r0 + 1 && ...
+    ~strcmp(second.artifact_id,first.artifact_id), ...
+    'other bytes must be a new artifact id that replaces the first');
+fprintf('  PASS Part B7: the same bytes keep their artifact id; other bytes are a new file replacing it\n');
+end
+
+function partB6_folder(fake,F)
+% A recording is filed under its session folder, and under no other animal's.
+world(fake,["SUBJ-ID-9001","SUBJ-ID-9002"],["data" "results"],[F.Root F.ResultsFolder],true);
+folder = char(fullfile(F.Root,'SUBJ-ID-7777','SUBJ-ID-7777_v1.2'));       % (a dot in its name)
+mkdir(folder);
+count = @() height(labclient.Outbox.list(Tool="mabr"));
+info = struct('Subject','SUBJ-ID-7777','Start',datetime('now','TimeZone','local') - minutes(1), ...
+    'Folder','','Files',{{newFile(folder,'one.abr')}},'SampleRate',12000,'Stimulus','fixture', ...
+    'Testing',false,'StimulationOnly',false);
+n0 = count();
+assert(~mabr.lab.recordRecording(info) && ~mabr.lab.recordRecording(rmfield(info,'Folder')) && count() == n0, ...
+    'a recording with no folder of its own was kept');
+
+% a subject the database does not have holds it, and a person assigns one
+info.Folder = folder;
+nEv = numel(fake.Events);  nSes = height(fake.Sessions);
+assert(mabr.lab.recordRecording(info) && count() == n0 + 1,'the recording was not kept');
+mabr.lab.flush(Budget=10);
+T = labclient.Sync.subjectHolds();
+T = T(T.folder_id == "SUBJ-ID-7777",:);
+assert(height(T) == 1 && T.name == "SUBJ-ID-7777_v1.2" && numel(fake.Events) == nEv && height(fake.Sessions) == nSes, ...
+    'the recording of an unknown subject is not held for one');
+labclient.Sync.release("SUBJ-ID-7777","SUBJ-ID-9002",T);
+kept = sessionJson(folder);
+assert(string(kept.subject) == "SUBJ-ID-7777" && string(kept.subject_id) == "SUBJ-ID-9002", ...
+    'the subject assigned is not in the session file: %s',jsonencode(kept));
+mabr.lab.flush(Budget=10);
+assert(numel(fake.Events) == nEv + 1 && height(fake.Sessions) == nSes + 1,'the recording was not sent once assigned');
+ev = fake.Events(end);
+assert(ev.event_id == T.bundle_id && ev.subject_id == "SUBJ-ID-9002" && ev.session_id == string(kept.session_id), ...
+    'the recording was not sent for the subject assigned');
+
+% another recording of the folder is the same session's
+info.Files = {newFile(folder,'two.abr')};
+assert(mabr.lab.recordRecording(info),'the second recording was not kept');
+mabr.lab.flush(Budget=10);
+assert(numel(fake.Events) == nEv + 2 && height(fake.Sessions) == nSes + 1 && ...
+    fake.Events(end).session_id == ev.session_id && fake.Events(end).subject_id == "SUBJ-ID-9002", ...
+    'a second recording of the folder is not in its session');
+kept = sessionJson(folder);
+assert(isequal(reshape(string(kept.recording_event_ids),1,[]),[ev.event_id fake.Events(end).event_id]), ...
+    'the session file does not hold both recordings');
+
+% another animal in the same folder is not recorded under this one's session
+info.Subject = 'SUBJ-ID-9001';
+info.Files = {newFile(folder,'three.abr')};
+n1 = count();
+assert(~mabr.lab.recordRecording(info) && count() == n1,'a recording was kept in another subject''s session folder');
+fprintf('  PASS Part B6: a recording is filed under its session folder; an unknown subject holds it until assigned; no folder of its own, or another subject''s, is not recorded\n');
+end
+
+function file = newFile(folder,name)
+% A small file no other one is the copy of.
+file = fullfile(folder,name);
+fid = fopen(file,'w');
+fprintf(fid,'%s %s',name,labclient.Bundles.newId());
+fclose(fid);
+end
+
+function x = sessionJson(folder)
+x = jsondecode(fileread(fullfile(folder,'.labdb-session.json')));
 end
 
 function partB5_subject(fake,F,abr)
@@ -373,6 +493,24 @@ assert(ispref('MABR','WindowPos_Database'),'the Database window''s position was 
 fprintf('  PASS Part C2: the light, Database... (Ctrl+Shift+D) and the remembered position in the analysis window\n');
 end
 
+function partC3_help()
+% The client's help topics go through the client, to a stand-in for the
+% browser. ("page" opens a real browser and is not called here.)
+seen = containers.Map('KeyType','char','ValueType','logical');
+restore = labclient.Help.useBrowser(@(u) markUrl(seen,u)); %#ok<NASGU>
+for topic = ["lamp" "database_window"]
+    mabr.lab.openHelp(topic);
+    assert(seen.isKey(char(labclient.Help.url(topic))),'the help of %s was not asked of the client',topic);
+end
+assert(seen.Count == 2,'the two topics should be two pages');
+fprintf('  PASS Part C3: Help: the lamp and Help: the Database window open the client''s pages\n');
+end
+
+function status = markUrl(seen,url)
+seen(char(url)) = true; %#ok<NASGU>
+status = 0;
+end
+
 function p = markSuspended(seen,title)
 seen(char(title)) = labclient.Sync.suspended(); %#ok<NASGU>
 p = [];
@@ -402,6 +540,8 @@ ctrl.Schedule.build();
 ctrl.Schedule.TestingFrameDelay = 0.001;
 ctrl.Session.Subject.ID = 'SUBJ-ID-4242';
 ctrl.Session.OutputPath = char(out);
+ctrl.Session.Folders = mabr.FolderScheme();        % a session folder of its own, as the app gives it
+ctrl.Session.FolderContext = mabr.FolderScheme.context('Subject','SUBJ-ID-4242');
 
 ctrl.start();
 assert(labclient.Sync.suspended(),'sending is not held while a schedule runs');
@@ -411,7 +551,10 @@ info = ctrl.LastLabInfo;
 files = dir(fullfile(out,'**','*.abr'));
 assert(info.Testing && numel(info.Files) == numel(files) && numel(files) == 2 && info.Subject == "SUBJ-ID-4242", ...
     'the rest handed over %d file(s) of %d for %s',numel(info.Files),numel(files),string(info.Subject));
-assert(height(labclient.Outbox.list(Tool="mabr")) == c0 && numel(fake.Events) == n0,'a Test Mode session was recorded');
+assert(startsWith(info.Folder,char(out)) && ~strcmp(info.Folder,char(out)) && ...
+    numel(dir(fullfile(info.Folder,'*.abr'))) == 2,'the rest handed over the session folder %s',info.Folder);
+assert(height(labclient.Outbox.list(Tool="mabr")) == c0 && numel(fake.Events) == n0 && ...
+    ~isfile(fullfile(info.Folder,'.labdb-session.json')),'a Test Mode session was recorded');
 fprintf('  PASS Part D1: a Test Mode schedule holds sending while it runs, releases it at rest, records nothing\n');
 
 % the same rest in a real mode: one recording, what MABR knows, nothing else
@@ -425,6 +568,8 @@ d = ev.detail;
 assert(ev.event_type == "recording" && ev.subject_id == "SUBJ-ID-4242" && d.acquisition_system_code == "mabr" && ...
     d.modality == "ephys" && d.sample_rate_hz == cfg.ADCSampleRate && d.duration_s > 0 && ~isempty(char(d.stimulus_protocol)), ...
     'the recording event: %s',jsonencode(d));
+mine = fake.Sessions(fake.Sessions.subject_id == "SUBJ-ID-4242",:);
+assert(height(mine) == 1 && ev.session_id == mine.session_id,'the recording is not one session of its subject');
 assert(~isfield(d,'n_channels') && ~isfield(d,'probe_id'),'a recording says more than MABR knows');
 assert(nnz(endsWith(rigPaths(fake,n0),".abr")) == 2,'the two .abr files are the outputs');
 info.StimulationOnly = true;
@@ -456,7 +601,16 @@ mabr.lab.flush(Budget=10);
 p = rigPaths(fake,n0);
 assert(numel(unique(p)) == numel(p) && ~any(endsWith(p,".notes")) && nnz(endsWith(p,".abr")) == 4, ...
     'two schedules of one session gave %d outputs, %d distinct paths',numel(p),numel(unique(p)));
+assert(nnz(fake.Sessions.subject_id == "SUBJ-ID-4242") == 1 && fake.Events(end).session_id == ev.session_id, ...
+    'two schedules of one session folder are not one session in the database');
 fprintf('  PASS Part D4: two schedules of one session never register one path twice; no notes journal\n');
+
+% the input monitor streams too: nothing is sent until it stops
+ctrl.startMonitor();
+assert(labclient.Sync.suspended(),'sending is not held while the input monitor streams');
+ctrl.stopMonitor();
+assert(~labclient.Sync.suspended(),'sending is still held after the input monitor stopped');
+fprintf('  PASS Part D5: the input monitor holds sending while it streams\n');
 end
 
 function p = rigPaths(fake,n0)

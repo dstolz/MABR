@@ -11,7 +11,7 @@ end
 ok = false;
 try
     if ~mabr.lab.available(), return; end
-    labclient.Sync.registerTool("mabr");
+    register();
     labclient.Sync.start(Parent=opts.Parent,IfEnabled=true);
     ok = true;
 catch me
